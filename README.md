@@ -74,7 +74,7 @@ https://github.com/jzrodriguez98/MSI-Z590-A-Pro-macOS-26/blob/main/OC/config.pli
 
 **Airdrop Support Boot flags**
 
-AirDrop is off unless its flags are set, so with none of them ForbiddenItlwm behaves like AirportItlwm. The beta needs a long list of flags. They are the exact set used for every tested result. The Tahoe, Sequoia and Sonoma builds use the same flags. Simpler defaults are planned.
+AirDrop is off unless its flags are set, so with none of them AirportItlwm behaves like the traditional AirportItlwm kext. The 0.6.0-beta.4 needs a long list of flags, while 0.7.0 alpha simplified the number of boot flags and introduced some experimental flags. The Tahoe and Sequoia builds use the same flags. Simpler defaults will be introduced as ForbiddenItlwm repo evolves and introduces more enhancements that I plan to bring into my fork.
 
 **The tested boot-args set (introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits)**
 

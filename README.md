@@ -83,7 +83,7 @@ Add all of these to `boot-args`, on one line, separated by spaces:
 ```
 -btleadv -btleadvnodupfilter itlawdlsched=1 -itlawdlmultipeer -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
 ```
-Important: -btleadv is mandatory; if not added the IntelBTPatcher kext will not work.
+**Important:** -btleadv boot arg is mandatory; if not added the IntelBTPatcher kext will not work.
 
 What each boot flag does:
 

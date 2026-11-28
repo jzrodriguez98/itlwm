@@ -101,7 +101,7 @@ What each one does:
 
 | Flag | Effect |
 | --- | --- |
-| `-btleadv` | Turns IntelBTPatcher on, so `bluetoothd` can start Bluetooth LE advertising on the Intel controller. `-btleadvoff` turns it off again |
+| `-btleadv` | **Mandatory** Turns IntelBTPatcher on, so `bluetoothd` can start Bluetooth LE advertising on the Intel controller. `-btleadvoff` turns it off again |
 | `-itlawdlcoexprobe` | Adds a second firmware context, the AWDL listener, beside the normal Wi-Fi station |
 | `-itlawdliface` | Tells macOS the card can do AWDL and creates the `awdl0` interface |
 | `-itlawdlnativeup` | Accepts the requests that let macOS's AWDL peer manager start |

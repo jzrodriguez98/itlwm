@@ -83,8 +83,9 @@ Add all of these to `boot-args`, on one line, separated by spaces:
 ```
 -btleadv -btleadvnodupfilter itlawdlsched=1 -itlawdlmultipeer -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
 ```
+Important: -btleadv is mandatory; if not added the IntelBTPatcher kext will not work.
 
-What each one does:
+What each boot flag does:
 
 **Experimental flags introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits**
 

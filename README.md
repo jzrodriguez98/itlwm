@@ -98,6 +98,9 @@ What each boot flag does:
 | `-itlawdlamsdutx` | **New**: the Mac packs two packets into one frame when it sends to a device that agreed to it | You'd like to compare Mac → iPhone speed with and without it |
 | `-itlwmwpa3` | **New**: Joins WPA3 networks (SAE with H2E) | Your network uses WPA3 |
 
+**Note**
+If you are using IntelBTUnified.kext and IntelBTPatcher.kext from this fork, you need to add -ibtupatchoff to your boot args. This boot flag	disables only the IntelBTPatcher part (the HCI hook that sends the random BLE address) of IntelBTUnified. 
+
 **Original boot flags working with ForbiddenItlwm 0.6.0-beta.4 related merged commits**
 
 | Flag | Effect |

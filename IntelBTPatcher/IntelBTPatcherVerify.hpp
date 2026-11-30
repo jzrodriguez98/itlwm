@@ -17,8 +17,8 @@ struct PatchedPage {
     uint8_t original[kVerifyPage];    // before any kext patched it
     uint8_t patched[kVerifyPage];     // as the patches left it
 };
-// bluetoothd 26.7.1 has six patched pages (four BlueToolFixup, two this kext).
-static constexpr size_t kMaxPatchedPages = 12;
+// bluetoothd 26.7.1 has six patched pages (four BlueToolFixup, two this kext); user reports have seen up to nine.
+static constexpr size_t kMaxPatchedPages = 32;
 struct PatchedPages {
     PatchedPage page[kMaxPatchedPages];
     size_t count;

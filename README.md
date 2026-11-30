@@ -60,11 +60,11 @@ All of this goes on the EFI.
 
 **Airdrop Support Boot flags**
 
-AirDrop is off unless its flags are set, so with none of them ForbiddenItlwm behaves like AirportItlwm. The beta needs a long list of flags. They are the exact set used for every tested result. The Tahoe, Sequoia and Sonoma builds use the same flags. Simpler defaults are planned.
+With the 0.7.0-beta.1 integration, the AirDrop scheduler and multi-device Block Ack are enabled by default. The Wi-Fi side no longer needs the long list of AirDrop flags below; `-btleadv` enables IntelBTPatcher's Bluetooth LE advertising support. The Tahoe, Sequoia and Sonoma builds use the same boot flags. Keep any existing explicit flags if desired; the old tested set remains accepted, though scheduler and multi-peer flags are now redundant.
 
-**The tested boot-args set (introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits)**
+**The older explicit tested boot-args set (from 0.7.0-alpha.4)**
 
-Add all of these to `boot-args`, on one line, separated by spaces:
+This complete set remains valid, but is no longer required for the beta.1 defaults. The minimal required Bluetooth flag is `-btleadv`; use the options below only when you want to set them explicitly. If keeping the previous set, put the flags on one line separated by spaces:
 
 ```
 -btleadv -btleadvnodupfilter itlawdlsched=1 -itlawdlmultipeer -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
@@ -93,13 +93,13 @@ What each one does:
 | `-itlawdlcoexbatrace` | Records Block Ack events in the I/O Registry for bug reports. Diagnostic only, cheap |
 | `itlawdltxqueue=4096` | Size of the driver's own transmit queue for `awdl0` |
 
-**Experimental flags introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits**
+**Optional and experimental flags**
 
 | Flag | Effect | Try it if |
 | --- | --- | --- |
-| `itlawdlsched=1` | The scheduler: the driver follows macOS's AirDrop plan like a real Mac. **New**: it now also covers a second 5 GHz AirDrop channel (see below) | Your card is a Wi-Fi 6 or 6E card (AX210, AX211, AX411, AX200, AX201, AX101 or 9560 class) |
+| `itlawdlsched=1` | Explicitly enables the scheduler, which is now on by default. `itlawdlsched=0` or `-itlawdlnosched` turns it off; if it falls back after firmware faults, AirDrop continues on firmware timing | Use only to set an explicit scheduler mode or troubleshoot |
 | `-btleadvnodupfilter` | The Mac notices the iPhone's Bluetooth changes at once | Everyone. Remove it before a macOS update, like -btleadv |
-| `-itlawdlmultipeer` | Each nearby Apple device gets its own fast session | You have two or more Apple devices nearby |
+| `-itlawdlmultipeer` | Explicitly enables multi-device Block Ack, now on by default. `-itlawdlnomultipeer` turns it off | Use only to set an explicit mode or compare behavior |
 | `-itlawdlamsdurx` | Accepts packed frames (A-MSDU) from Apple devices sending to the Mac | You'd like to compare iPhone → Mac speed with and without it |
 | `-itlawdlamsdutx` | **New**: the Mac packs two packets into one frame when it sends to a device that agreed to it | You'd like to compare Mac → iPhone speed with and without it |
 | `-itlwmwpa3` | **New**: Joins WPA3 networks (SAE with H2E) | Your network uses WPA3 |
@@ -112,6 +112,7 @@ What each one does:
 | `-itlawdlanybuild` | Starts AirDrop on a macOS build the driver hasn't verified. **Risk of a kernel panic.** Only for testing a new build, from a USB stick. It doesn't override the check of Apple's AWDL function table |
 | `itlawdlbtcoex=1` | Firmware Bluetooth coexistence mode 1. Fixed choppy Bluetooth audio during AirDrop on an older test build. Before 0.5.1 it only took effect in the monitor test mode |
 | `-itlawdlsamples` | Publishes raw frame samples in the I/O Registry for debugging. **They can hold device names and addresses.** Never share them publicly, and don't leave the flag on |
+| `-btleadvlog` | Records Bluetooth LE advertising parameters and commands in I/O Registry properties (`BTLEAdvAdvSets`, `BTLEAdvAdvLog`). Diagnostic only |
 
 **Comparison flags**
 

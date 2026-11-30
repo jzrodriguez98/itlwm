@@ -183,6 +183,41 @@ inline uint32_t followDurationTU(uint64_t nowUS, uint64_t endUS) {
     return tu > kFollowMaxEntries * 64 ? kFollowMaxEntries * 64 : uint32_t(tu);
 }
 
+// Whether the channel-6 P2P handle may take session protection. When the Wi-Fi station itself is on channel 6,
+// macOS's plan puts 6 in all infrastructure slots too; preempting them with the P2P handle locks 16/16 slots
+// and starves AP beacons (iwx_rx_bmiss).
+inline bool ch6SessionAllowed(bool ch6Ready, uint8_t stationChannel, uint8_t ch6Channel = 6) {
+    return ch6Ready && stationChannel != ch6Channel;
+}
+
+// Extend the listener's channel into trailing 0 (free) entries while AWDL data flows.
+// Never extends while a Wi-Fi scan is in flight (macOS's Scan + Data plan uses 0 entries for the scan and AP
+// beacons). When the plan has fewer than two explicit station entries (e.g. Idle or a channel-6 station with only
+// slot 8), leaves the trailing 0 entry of each 0-run free so the station always keeps beacon airtime.
+inline unsigned extendListenerPlan(uint8_t (&listenerPlan)[16], uint8_t ours, uint8_t station, bool scanActive) {
+    if (!ours || scanActive)
+        return 0;
+    unsigned stationSlots = 0;
+    if (station && station != ours) {
+        for (unsigned i = 0; i < 16; ++i)
+            if (listenerPlan[i] == station)
+                ++stationSlots;
+    }
+    const bool keepTrailingZero = stationSlots < 2;
+    unsigned extended = 0;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        for (unsigned i = 0; i < 16; ++i) {
+            if (!listenerPlan[i] && listenerPlan[(i + 15) % 16] == ours) {
+                if (keepTrailingZero && listenerPlan[(i + 1) % 16] != 0)
+                    continue;
+                listenerPlan[i] = ours;
+                ++extended;
+            }
+        }
+    }
+    return extended;
+}
+
 }  // namespace ItlAWDL
 
 #endif /* AWDLSessionFollow_hpp */

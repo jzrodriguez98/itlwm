@@ -54,27 +54,56 @@ All of this goes on the EFI.
    | Sequoia | 24.0.0 | 24.99.99 |
    | Sonoma | 23.4.0 | 23.99.99 |
 
+As a reminder, when you use BluetoolFixup or IntelBTUnified kexts, you will need to set the following NVRAM variables through your bootloader for at least Intel Bluetooth to work:
+
+7C436110-AB2A-4BBB-A880-FE41995C9F82:
+bluetoothExternalDongleFailed — 00
+
+7C436110-AB2A-4BBB-A880-FE41995C9F82:
+bluetoothInternalControllerInfo — 0000000000000000000000000000
+
+It is recommended to do it through OpenCore NVRAM section.
+
+You can look at my sample config file to see how the above entries are set up
+ 
+https://github.com/jzrodriguez98/MSI-Z590-A-Pro-macOS-26/blob/main/OC/config.plist
+
 3. **Boot arguments:** add the flags listed below to `boot-args` under `NVRAM` → `Add` → `7C436110-AB2A-4BBB-A880-FE41995C9F82`. Keep your existing arguments. Because OpenCore only writes NVRAM keys listed under `Delete`, check that `boot-args` is listed there for the same GUID.
 
 4. **Validate:** `plutil -lint config.plist`, and `ocvalidate` if you have it.
 
 **Airdrop Support Boot flags**
 
-With the 0.7.0-beta.1 integration, the AirDrop scheduler and multi-device Block Ack are enabled by default. The Wi-Fi side no longer needs the long list of AirDrop flags below; `-btleadv` enables IntelBTPatcher's Bluetooth LE advertising support. The Tahoe, Sequoia and Sonoma builds use the same boot flags. Keep any existing explicit flags if desired; the old tested set remains accepted, though scheduler and multi-peer flags are now redundant.
+AirDrop is off unless its flags are set, so with none of them AirportItlwm behaves like the traditional AirportItlwm kext. The 0.6.0-beta.4 needs a long list of flags, while 0.7.0 alpha and beta releases simplified the number of boot flags and introduced some experimental flags. The Tahoe and Sequoia builds use the same flags. Simpler defaults will be introduced as ForbiddenItlwm repo evolves and introduces more enhancements that I plan to bring into my fork.
 
-**The older explicit tested boot-args set (from 0.7.0-alpha.4)**
+**The tested boot-args set (Note that experimental flags were introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits - more details below)**
 
-This complete set remains valid, but is no longer required for the beta.1 defaults. The minimal required Bluetooth flag is `-btleadv`; use the options below only when you want to set them explicitly. If keeping the previous set, put the flags on one line separated by spaces:
+Add all of these to `boot-args`, on one line, separated by spaces:
 
 ```
--btleadv -btleadvnodupfilter itlawdlsched=1 -itlawdlmultipeer -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
+-btleadv -btleadvnodupfilter -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
 ```
+**Important:** -btleadv boot arg is mandatory; if not added the IntelBTPatcher kext will not work.
 
-What each one does:
+What each boot flag does:
+
+**Experimental flags introduced with ForbiddenItlwm 0.7.0-beta.1 related merged commits**
+
+| Flag | Effect | Try it if |
+| --- | --- | --- |
+| `-btleadvnodupfilter` | The Mac notices the iPhone's Bluetooth changes at once | Everyone. Remove it before a macOS update, like -btleadv |
+| `-itlawdlamsdurx` | Accepts packed frames (A-MSDU) from Apple devices sending to the Mac | You'd like to compare iPhone → Mac speed with and without it |
+| `-itlawdlamsdutx` | **New**: the Mac packs two packets into one frame when it sends to a device that agreed to it | You'd like to compare Mac → iPhone speed with and without it |
+| `-itlwmwpa3` | **New**: Joins WPA3 networks (SAE with H2E) | Your network uses WPA3 |
+
+**Note**
+If you are using IntelBTUnified.kext from  [laguillo](https://github.com/laguillo/IntelBTUnified) to replace IntelBluetoothFirmware.kext and BlueToolFixup.kext and will be loading the IntelBTPatcher.kext that you obtain from this fork, you need to add -ibtupatchoff to your boot args. This boot flag	disables only the IntelBTPatcher part (the HCI hook that sends the random BLE address) of IntelBTUnified. 
+
+**Original boot flags working with ForbiddenItlwm 0.6.0-beta.4 related merged commits**
 
 | Flag | Effect |
 | --- | --- |
-| `-btleadv` | Turns IntelBTPatcher on, so `bluetoothd` can start Bluetooth LE advertising on the Intel controller. `-btleadvoff` turns it off again |
+| `-btleadv` | **Mandatory:** Turns IntelBTPatcher on, so `bluetoothd` can start Bluetooth LE advertising on the Intel controller. `-btleadvoff` turns it off again |
 | `-itlawdlcoexprobe` | Adds a second firmware context, the AWDL listener, beside the normal Wi-Fi station |
 | `-itlawdliface` | Tells macOS the card can do AWDL and creates the `awdl0` interface |
 | `-itlawdlnativeup` | Accepts the requests that let macOS's AWDL peer manager start |
@@ -93,17 +122,6 @@ What each one does:
 | `-itlawdlcoexbatrace` | Records Block Ack events in the I/O Registry for bug reports. Diagnostic only, cheap |
 | `itlawdltxqueue=4096` | Size of the driver's own transmit queue for `awdl0` |
 
-**Optional and experimental flags**
-
-| Flag | Effect | Try it if |
-| --- | --- | --- |
-| `itlawdlsched=1` | Explicitly enables the scheduler, which is now on by default. `itlawdlsched=0` or `-itlawdlnosched` turns it off; if it falls back after firmware faults, AirDrop continues on firmware timing | Use only to set an explicit scheduler mode or troubleshoot |
-| `-btleadvnodupfilter` | The Mac notices the iPhone's Bluetooth changes at once | Everyone. Remove it before a macOS update, like -btleadv |
-| `-itlawdlmultipeer` | Explicitly enables multi-device Block Ack, now on by default. `-itlawdlnomultipeer` turns it off | Use only to set an explicit mode or compare behavior |
-| `-itlawdlamsdurx` | Accepts packed frames (A-MSDU) from Apple devices sending to the Mac | You'd like to compare iPhone → Mac speed with and without it |
-| `-itlawdlamsdutx` | **New**: the Mac packs two packets into one frame when it sends to a device that agreed to it | You'd like to compare Mac → iPhone speed with and without it |
-| `-itlwmwpa3` | **New**: Joins WPA3 networks (SAE with H2E) | Your network uses WPA3 |
-
 **Optional flags**
 
 | Flag | Effect |
@@ -112,7 +130,6 @@ What each one does:
 | `-itlawdlanybuild` | Starts AirDrop on a macOS build the driver hasn't verified. **Risk of a kernel panic.** Only for testing a new build, from a USB stick. It doesn't override the check of Apple's AWDL function table |
 | `itlawdlbtcoex=1` | Firmware Bluetooth coexistence mode 1. Fixed choppy Bluetooth audio during AirDrop on an older test build. Before 0.5.1 it only took effect in the monitor test mode |
 | `-itlawdlsamples` | Publishes raw frame samples in the I/O Registry for debugging. **They can hold device names and addresses.** Never share them publicly, and don't leave the flag on |
-| `-btleadvlog` | Records Bluetooth LE advertising parameters and commands in I/O Registry properties (`BTLEAdvAdvSets`, `BTLEAdvAdvLog`). Diagnostic only |
 
 **Comparison flags**
 
@@ -137,6 +154,7 @@ These restore earlier behaviour, for A/B testing only. Leave them off.
 - **Country overrides.** Nothing here changes the country's rules, and nothing should. (From 0.5.0 the driver uses channels the firmware marks passive once it has heard a network there, as Linux does; that needs no flag.) `itlwm_cc` only changes the code macOS displays. It doesn't open channel 149.
 
 For more details about boot-args enabling AirDrop support you can refer to the original fork, [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)
+
 
 # An Intel Wi-Fi Adapter Kernel Extension for macOS, based on the OpenBSD Project
 

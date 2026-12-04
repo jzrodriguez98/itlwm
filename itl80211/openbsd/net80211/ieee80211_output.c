@@ -1766,7 +1766,9 @@ ieee80211_get_assoc_req(struct ieee80211com *ic, struct ieee80211_node *ni,
 		2 + IEEE80211_WPAIE_MAXLEN : 0) +
 	    ((ic->ic_flags & IEEE80211_F_HTON) ? sizeof(struct ieee80211_ie_htcap) + sizeof(struct ieee80211_wme_info) : 0) +
         (vht_on ? sizeof(struct ieee80211_ie_vhtcap) + 2 : 0) +
-        ((ic->ic_flags & IEEE80211_F_HEON) ? (sizeof(struct ieee80211_he_cap_elem) + 2 + 1 + sizeof(struct ieee80211_he_mcs_nss_supp) + IEEE80211_HE_PPE_THRES_MAX_LEN) : 0));
+        ((ic->ic_flags & IEEE80211_F_HEON) ? (sizeof(struct ieee80211_he_cap_elem) + 2 + 1 + sizeof(struct ieee80211_he_mcs_nss_supp) + IEEE80211_HE_PPE_THRES_MAX_LEN) : 0)
+        + 9
+	);
 	if (m == NULL)
 		return NULL;
 
@@ -1831,6 +1833,19 @@ ieee80211_get_assoc_req(struct ieee80211com *ic, struct ieee80211_node *ni,
     ni->ni_he_requested = ieee80211_he_supported(ic, ni);
     if (ni->ni_he_requested)
         frm = ieee80211_add_hecaps(frm, ic);
+    /*
+     * Append the Apple Device IE (OUI 00:17:f2, type 0x0a, TLV 0x00 len 1 val 0x04),
+     * matching WCLWnmAgent::addAppleDeviceIE. iOS Personal Hotspot in hidden Instant
+     * Hotspot mode rejects association requests that omit this IE ("Non-Apple device
+     * joining when in hidden mode, rejecting association").
+     */
+    {
+        static const u_int8_t apple_device_ie[9] = {
+            IEEE80211_ELEMID_VENDOR, 7, 0x00, 0x17, 0xf2, 0x0a, 0x00, 0x01, 0x04
+        };
+        memcpy(frm, apple_device_ie, sizeof(apple_device_ie));
+        frm += sizeof(apple_device_ie);
+    }
 
     size_t l = frm - mtod(m, u_int8_t *);
     mbuf_pkthdr_setlen(m, l);

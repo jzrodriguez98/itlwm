@@ -1201,6 +1201,29 @@ setSCAN_REQ(struct apple80211_scan_data *sd)
         return kIOReturnBadArgument;
     if (!ic)
         return kIOReturnNotReady;
+#ifndef AIRPORT_WCL
+    // The native manager owns a 0x1590-byte buffer for SSID-list requests.
+    // Copy only validated names/channels into HAL-owned state before returning.
+    static_assert(__offsetof(apple80211_scan_data, ssid_len) == 0x10, "native scan SSID offset");
+    static_assert(__offsetof(apple80211_scan_data, scan_type) == 0x34, "native scan type offset");
+    static_assert(__offsetof(apple80211_scan_data, channels) == 0x48, "native scan channel offset");
+    // The inherited declaration describes only a prefix (128 channels). Native
+    // IO80211ScanManager owns 0x1590 bytes for every type, including 400 channel
+    // slots and the SSID list. Its own validator reads +0x1314 for every request.
+    static_assert(sizeof(apple80211_scan_data) == 0x648, "legacy scan declaration prefix size");
+    // A request the decoder doesn't recognise keeps the cache path it had
+    // before (scan.active stays false), so plain Wi-Fi scans are never refused.
+    ItlNativeScan::Request scan = {};
+    if (!ItlNativeScan::decode(sd, ItlNativeScan::NativeSize, scan))
+        scan = {};
+    if (nativeScanPending) {
+        // A directed scan is running: this request shares its SCAN_DONE.
+        ++staScanRequests;
+        ++staScanAccepted;
+        staScanPublish(instance);
+        return kIOReturnSuccess;
+    }
+#endif
     ++staScanRequests;
     if (fScanCursor.wrapping) {
         ++staScanWrap;
@@ -1212,6 +1235,26 @@ setSCAN_REQ(struct apple80211_scan_data *sd)
         staScanPublish(instance);
         return 22;
     }
+#ifndef AIRPORT_WCL
+    if (scan.active) {
+        if (!scanSource)
+            return kIOReturnNotReady;
+        nativeScanPending = true;
+        nativeScanPolls = 0;
+        const IOReturn status = fHalService->startNativeScan(scan);
+        if (status != kIOReturnSuccess) {
+            // Any start failure (older HAL, firmware busy) keeps the existing
+            // cache/background scan path instead of failing macOS's request.
+            nativeScanPending = false;
+        } else {
+            ++staScanAccepted;
+            staScanPublish(instance);
+            scanSource->setTimeoutMS(100);
+            scanSource->enable();
+            return kIOReturnSuccess;
+        }
+    }
+#endif
     ++staScanAccepted;
     staScanPublish(instance);
     if (sd->scan_type == APPLE80211_SCAN_TYPE_FAST || sd->scan_type == APPLE80211_SCAN_TYPE_PASSIVE) {
@@ -1228,6 +1271,24 @@ setSCAN_REQ(struct apple80211_scan_data *sd)
     }
     return kIOReturnSuccess;
 }
+
+#ifndef AIRPORT_WCL
+void AirportItlwmSkywalkInterface::completeNativeScan()
+{
+    uint32_t status = 0;
+    if (nativeScanPending) {
+        const IOReturn result = fHalService->pollNativeScan(++nativeScanPolls >= 200);
+        if (result == kIOReturnBusy) {
+            scanSource->setTimeoutMS(100);
+            return;
+        }
+        nativeScanPending = false;
+        status = result;
+        instance->setProperty("ItlwmNativeScanResult", status, 32);
+    }
+    postMessage(APPLE80211_M_SCAN_DONE, &status, sizeof(status), 0);
+}
+#endif
 
 extern OSDictionary *convertScanToDictionary(apple80211_scan_result *a1);
 

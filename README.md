@@ -74,7 +74,7 @@ https://github.com/jzrodriguez98/MSI-Z590-A-Pro-macOS-26/blob/main/OC/config.pli
 
 **Airdrop Support Boot flags**
 
-AirDrop is off unless its flags are set, so with none of them AirportItlwm behaves like the traditional AirportItlwm kext. The 0.6.0-beta.4 needs a long list of flags, while 0.7.0 alpha and beta releases simplified the number of boot flags and introduced some experimental flags. The Tahoe and Sequoia builds use the same flags. Simpler defaults will be introduced as ForbiddenItlwm repo evolves and introduces more enhancements that I plan to bring into my fork.
+The beta.1 defaults enable the AirDrop scheduler and multi-device Block Ack; AirDrop no longer needs a long Wi-Fi flag list. `-btleadv` remains required to enable the IntelBTPatcher Bluetooth advertising plugin. Beta.2 adds opt-in Instant Hotspot and lid-wake behavior, and applies the host country code to firmware. Tahoe and Sequoia use the same AirDrop boot-argument names; the Instant Hotspot Bluetooth patterns are included for both, but upstream hardware testing was reported on Tahoe only.
 
 **The tested boot-args set (Note that experimental flags were introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits - more details below)**
 
@@ -84,6 +84,8 @@ Add all of these to `boot-args`, on one line, separated by spaces:
 -btleadv -btleadvnodupfilter -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
 ```
 **Important:** -btleadv boot arg is mandatory; if not added the IntelBTPatcher kext will not work.
+
+Beta.2-only optional behaviors: `-btleadvlocalkeys -btleadvirklist` enables the Instant Hotspot Bluetooth path (requires `-btleadv`; tested upstream on Tahoe, untested on Sequoia/Sonoma); `itlwm_cc=<CC>` applies the actual country code to firmware and should only name the country where you are physically located; `-itlwmlidwake` opts into earlier Wi-Fi recovery after opening the lid. These flags are not required for ordinary AirDrop.
 
 What each boot flag does:
 
@@ -130,6 +132,8 @@ If you are using IntelBTUnified.kext from  [laguillo](https://github.com/laguill
 | `-itlawdlanybuild` | Starts AirDrop on a macOS build the driver hasn't verified. **Risk of a kernel panic.** Only for testing a new build, from a USB stick. It doesn't override the check of Apple's AWDL function table |
 | `itlawdlbtcoex=1` | Firmware Bluetooth coexistence mode 1. Fixed choppy Bluetooth audio during AirDrop on an older test build. Before 0.5.1 it only took effect in the monitor test mode |
 | `-itlawdlsamples` | Publishes raw frame samples in the I/O Registry for debugging. **They can hold device names and addresses.** Never share them publicly, and don't leave the flag on |
+| `-itlawdlpeerhandoff` | When all peer stations are occupied, lets the least-recently-active peer yield a slot to a new device | You regularly use AirDrop with many nearby Apple devices |
+| `-itlawdlnocachestations` | Turns off station lifecycle tracking based on macOS's AWDL peer cache; diagnostic/comparison use | Troubleshooting a peer-cache issue |
 
 **Comparison flags**
 
@@ -151,7 +155,7 @@ These restore earlier behaviour, for A/B testing only. Leave them off.
 
 - **`-itlawdlcoexlowlat`** is disabled in this build and ignored. On the AX211 the firmware rejected the low-latency command, and normal Wi-Fi went down with it.
 - **The dedicated-mode test flags:** `-itlawdlrx` and the flags that build on it (`-itlawdlqueue`, `-itlawdl6`, `-itlawdloneshot`, `-itlawdlsyncprobe` and the other train and probe flags, `-itlawdlch149`, `itlawdlcc=`). They put the card in monitor mode, so normal Wi-Fi is down. They are kept for development.
-- **Country overrides.** Nothing here changes the country's rules, and nothing should. (From 0.5.0 the driver uses channels the firmware marks passive once it has heard a network there, as Linux does; that needs no flag.) `itlwm_cc` only changes the code macOS displays. It doesn't open channel 149.
+- **Country overrides.** `itlwm_cc=<CC>` now applies the stated country to firmware; when absent, the driver applies macOS's country code. Use only the country where you are physically located. The firmware continues to enforce that country's channel rules; this is not a channel-unlock flag.
 
 For more details about boot-args enabling AirDrop support you can refer to the original fork, [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)
 

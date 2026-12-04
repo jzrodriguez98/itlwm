@@ -1240,6 +1240,8 @@ ieee80211_node_switch_bss(struct ieee80211com *ic, struct ieee80211_node *ni)
               ieee80211_chan2ieee(ic, selbs->ni_chan));
     }
     ieee80211_node_newstate(curbs, IEEE80211_STA_CACHE);
+    IEEE80211_ADDR_COPY(ic->ic_roam_target, selbs->ni_macaddr);
+    ic->ic_roam_starts++;
     ieee80211_node_join_bss(ic, selbs); /* frees arg and ic->ic_bss */
 }
 

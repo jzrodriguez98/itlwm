@@ -25,4 +25,27 @@ struct PeerHandoff {
         return lastData && now >= lastData && now - lastData >= minimumIdleUS && !queued && !controlBusy;
     }
 };
+
+// One slot as the handoff sees it: its station, whether frames wait for it or control work is in flight, and when
+// it last heard from or sent to its peer.
+struct HandoffSlotView {
+    bool added = false, queued = false, busy = false;
+    uint64_t lastUS = 0;
+};
+
+// With every usable slot taken, the slot that gives way to a newcomer: of the slots that may retire (canRetire), the
+// one whose peer has been quiet the longest; the lower slot on a tie, so with one slot it is slot 0 as before.
+// -1 when no slot may retire. Before beta.2 only slot 0 was ever looked at, so with several slots an idle device in
+// a later slot kept its station while a newcomer was turned away.
+inline int idlestHandoffSlot(const PeerHandoff &handoff, const HandoffSlotView *slots, unsigned count, uint64_t now) {
+    int chosen = -1;
+    for (unsigned i = 0; slots && i < count; ++i) {
+        const HandoffSlotView &s = slots[i];
+        if (!s.added || !handoff.canRetire(now, s.lastUS, s.queued, s.busy))
+            continue;
+        if (chosen < 0 || s.lastUS < slots[chosen].lastUS)
+            chosen = int(i);
+    }
+    return chosen;
+}
 }

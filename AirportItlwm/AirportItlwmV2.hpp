@@ -101,6 +101,7 @@ public:
     };
     bool failStart(IOService *provider, const StartProgress &progress);
     virtual void stop(IOService *provider) override;
+    virtual void systemWillShutdown(IOOptionBits specifier) override;
     virtual IOReturn enable(IO80211SkywalkInterface *netif) AIRPORT_LEGACY_OVERRIDE;
     virtual IOReturn disable(IO80211SkywalkInterface *netif) AIRPORT_LEGACY_OVERRIDE;
     virtual IOReturn setHardwareAddress(const void *addr, UInt32 addrBytes) override;
@@ -190,6 +191,7 @@ public:
     uint32_t rxErrorsLastSum = 0;
     bool rxErrorsPublished = false;
     void reportInfraTraffic();   // (-itlinfrastats), non-virtual
+    void reportRoam();   // D5 event 80, non-virtual
 
     virtual SInt32 enableFeature(IO80211FeatureCode, void*) override;
     virtual bool isCommandProhibited(int command) override {
@@ -289,6 +291,16 @@ public:
     // Wi-Fi was asked to start while the card's power was still off (#38); started in setPowerStateOn.
     bool enableAwaitingPowerOn = false;
     uint32_t enableDeferrals = 0;
+#ifdef AIRPORT_WCL
+    bool lidWakeEnabled = false;
+    bool lidRadioWasUp = false;
+    bool lidFirmwareReady = false;
+    bool lidWakeWaiting = false;
+    uint32_t radioOffGeneration = 0; // Explicit Wi-Fi off may arrive outside the PM workloop.
+    uint32_t sleepRadioGeneration = 0;
+    void lidWakeAvailability(bool ready);
+    void restoreLidRadio();
+#endif
     void enableAdapterWhenPowered();
     IOService *pmPolicyMaker = nullptr;
     UInt8 pmPCICapPtr;

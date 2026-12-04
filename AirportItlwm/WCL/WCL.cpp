@@ -1151,6 +1151,7 @@ void AirportItlwmSkywalkInterface::handleWCLEvent(int code, void *data)
             event.available = ready;
             event.reason = ready ? 0xe0821803 : 0xe0821804;
             wclPost(AirportWCL::DriverAvailable, &event, sizeof(event), true);
+            instance->lidWakeAvailability(ready);
             if (ready)
                 resumeWCLJoin();
             break;

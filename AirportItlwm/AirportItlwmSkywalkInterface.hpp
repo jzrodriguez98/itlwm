@@ -570,6 +570,13 @@ private:
 
     //IO80211
     IOTimerEventSource *scanSource;
+#ifndef AIRPORT_WCL
+public:
+    void completeNativeScan();
+private:
+    bool nativeScanPending;
+    unsigned nativeScanPolls;
+#endif
     // Scan-result cursor: the MAC address of the last node returned, not a pointer kept between requests
     // (audit ST02: the node could be freed in between). include/ItlScanCursor.hpp.
     ItlScan::Cursor fScanCursor;

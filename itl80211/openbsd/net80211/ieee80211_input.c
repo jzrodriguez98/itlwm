@@ -2433,6 +2433,13 @@ ieee80211_recv_auth(struct ieee80211com *ic, mbuf_t m,
             ni, rxi, seq, status);
         return;
     }
+    if (ic->ic_opmode == IEEE80211_M_STA && ic->ic_bss != NULL &&
+        ieee80211_node_allow_wpa3(ic, ic->ic_bss)) {
+        DPRINTF(("discard non-SAE auth algorithm %d from %s on WPA3 BSS\n",
+                 algo, ether_sprintf((u_int8_t *)wh->i_addr2)));
+        ic->ic_stats.is_rx_auth_unsupported++;
+        return;
+    }
     /* only "open" auth mode is supported */
     if (algo != IEEE80211_AUTH_ALG_OPEN) {
         DPRINTF(("unsupported auth algorithm %d from %s\n",

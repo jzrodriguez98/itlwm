@@ -23,7 +23,19 @@ inline uint8_t globalOperatingClass20(uint8_t channel) {
     return 125;
 }
 
-// Flags byte of a legacy channel-sequence slot: 0x2b carries the 2.4 GHz band bit, 0x1b the 5 GHz one.
-inline uint8_t legacySlotFlags(uint8_t channel) { return channel <= 14 ? 0x2b : 0x1b; }
+// Flags byte of a legacy channel-sequence slot: 0x2b carries the 2.4 GHz band bit, 0x1b the 5 GHz one. An
+// unavailable slot (channel 0) is 00 00, as an iPhone's own frames carry it in both its sync TLV and TLV 18 (raw
+// frames, 2026-11-27 frame dump).
+inline uint8_t legacySlotFlags(uint8_t channel) { return !channel ? 0 : channel <= 14 ? 0x2b : 0x1b; }
+
+// A 16-entry schedule our TLVs can carry: entry 0 must name a fixed-schedule channel (Apple's IO80211
+// updateAwdlChanSeq rejects channel 0 in entry 0 and drops the whole action frame), and every other entry
+// is a fixed-schedule channel or 0 (not available).
+inline bool encodableSchedule(const uint8_t *slots) {
+    if (!slots || !slots[0]) return false;
+    for (unsigned i = 0; i < 16; ++i)
+        if (slots[i] && !fixedScheduleChannel(slots[i])) return false;
+    return true;
+}
 
 }

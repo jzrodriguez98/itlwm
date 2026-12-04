@@ -53,15 +53,13 @@ inline bool templateSelfElectionId(const uint8_t *tlvs, size_t length, uint32_t 
 // `twoStreams` advertises MCS 8 to 15 as well, matching the HT capabilities the driver reports to macOS with
 // -itlawdlcaps (dedicated mode's VHT runs had both).
 // `slots`, null by default: the 16 channels of the schedule the radio really follows, advertised
-// in TLV 18 instead of `channel` sixteen times. Each must be a fixed-schedule channel; entries on `channel` keep
-// `channelClass`, the others get their 20 MHz class.
+// in TLV 18 instead of `channel` sixteen times. Each must be a fixed-schedule channel or 0 (not available, written
+// 00 00 as an iPhone writes it); entries on `channel` keep `channelClass`, the others get their 20 MHz class.
 inline bool extendWithPeerTLVs(uint8_t *tlvs, size_t *length, size_t capacity, const uint8_t *address, uint8_t channel = 6,
                                uint8_t channelClass = 0, bool twoStreams = false, const uint8_t *slots = nullptr,
                                const ElectionAdvert *election2 = nullptr) {
     if (!tlvs || !length || !address) return false;
-    if (slots)
-        for (unsigned i = 0; i < 16; ++i)
-            if (!fixedScheduleChannel(slots[i])) return false;
+    if (slots && !encodableSchedule(slots)) return false;
     // A channel outside the fixed-schedule list can't be described, so nothing is added. An explicit
     // class must be the channel's 20 MHz class, or 128 (80 MHz) for a 5 GHz channel.
     if (!fixedScheduleChannel(channel)) return false;

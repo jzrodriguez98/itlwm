@@ -8,6 +8,7 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#include <AWDLChannels.hpp>
 
 namespace ItlAWDL {
 
@@ -179,8 +180,11 @@ inline unsigned secondChannelPlan(uint8_t (&listenerPlan)[16], unsigned home, un
 
 // The channel our TLVs advertise for one entry of the plan the radio follows (itlAWDLExecPlan): the listener's home
 // channel where the plan has it; the second channel where the listener visits it (`secondEntry` from
-// secondChannelPlan, `second` 0 when not advertised, -itlschedsecondsync); channel 6 where it is advertised; else the
-// station's channel, where the radio really is.
+// secondChannelPlan, `second` 0 when not advertised, -itlschedsecondsync); channel 6 where it is advertised; else
+// `station`. The driver passes 0 there (not available): the radio is on the station's channel then, but only the
+// station's context is, which can't receive or ACK AWDL frames, so a peer on the same network sending to us in those
+// entries got no ACK (stuck15, 2026-11-28). An iPhone marks its own unavailable entries 0. -itlschedadvstation passes
+// the station's channel, the old behaviour.
 inline uint8_t advertisedEntry(uint8_t planEntry, uint8_t secondEntry, unsigned home, unsigned second, bool advertise6,
                                uint8_t ch6, unsigned station) {
     if (planEntry == home)
@@ -188,6 +192,61 @@ inline uint8_t advertisedEntry(uint8_t planEntry, uint8_t secondEntry, unsigned 
     if (second && secondEntry == second)
         return uint8_t(second);
     return advertise6 ? ch6 : uint8_t(station);
+}
+
+// Entry 0 of the advertised sequence is never 0: it carries the channel macOS's plan names there, as a Broadcom
+// card advertises macOS's plan. An iPhone's IO80211 drops a peer's whole action frame when the first entry of its
+// channel sequence is channel 0 (updateAwdlChanSeq returns -3: parse error reason=1, the frame is never processed).
+// macOS's plans never leave entry 0 off (no template has slot type 1 there), but several put the station there
+// (Infra Priority, Low Power, the No Cached Peers states), and advertising that 0 made the iPhone ignore every frame
+// from the Mac for minutes (2026-11-29). The radio follows macOS's plan as before; only the advertised byte changes.
+// `advertised` is advertisedEntry's result for entry 0, `planEntry` macOS's entry 0; `home` when macOS's entry can't
+// be encoded.
+inline uint8_t advertisedEntryZero(uint8_t advertised, uint8_t planEntry, unsigned home) {
+    if (advertised)
+        return advertised;
+    if (planEntry && fixedScheduleChannel(planEntry))
+        return planEntry;
+    return home && home <= 0xff && fixedScheduleChannel(uint8_t(home)) ? uint8_t(home) : 0;
+}
+
+// #122: macOS's AirDrop channel `mac` can't be used here, and the listener is on `pick`, another 5 GHz channel.
+// When the iPhone's own sequence names `pick` (peerNamesPick, seen at nowUS), macOS's entries on `mac` run on `pick`
+// instead of the scheduler pausing (#101). Started only on a fresh sighting (within 1 s), then held for holdUS after
+// the last one, as long as `mac` and `pick` stay the same. Returns whether the substitution changed.
+struct PlanSubstitution { unsigned from = 0, to = 0; uint64_t seenUS = 0; uint32_t starts = 0; };
+inline bool substitutionUpdate(PlanSubstitution &s, bool enabled, unsigned mac, bool macFollowed, unsigned pick,
+                               bool peerNamesPick, uint64_t nowUS, uint64_t holdUS) {
+    unsigned from = 0, to = 0;
+    if (enabled && mac && !macFollowed && isFiveGHz(mac) && isFiveGHz(pick) && pick != mac) {
+        if (peerNamesPick)
+            s.seenUS = nowUS;
+        const bool held = s.from == mac && s.to == pick;
+        if (s.seenUS && nowUS >= s.seenUS && nowUS - s.seenUS < (held ? holdUS : 1000000ULL)) {
+            from = mac;
+            to = pick;
+        }
+    }
+    if (from == s.from && to == s.to)
+        return false;
+    if (from)
+        ++s.starts;
+    s.from = from;
+    s.to = to;
+    return true;
+}
+// The plan with the substituted entries moved to the listener's channel (`home`); nothing when the substitution
+// isn't for the listener's current channel.
+inline unsigned substitutePlan(uint8_t plan[16], const PlanSubstitution &s, unsigned home) {
+    if (!s.from || s.to != home)
+        return 0;
+    unsigned moved = 0;
+    for (unsigned n = 0; n < 16; ++n)
+        if (plan[n] == s.from) {
+            plan[n] = uint8_t(s.to);
+            ++moved;
+        }
+    return moved;
 }
 
 }  // namespace ItlAWDL

@@ -18,6 +18,8 @@
 #include "IntelBTPatcherPatches.hpp"
 #include "IntelBTPatcherHci.hpp"
 #include "IntelBTPatcherVerify.hpp"
+#include "IntelBTPatcherAdvLog.hpp"
+#include "IntelBTPatcherKcSymbol.hpp"
 
 // Patches bluetoothd's pages as they're validated, the same way BlueToolFixup does.
 // Lilu's onProcLoad route was tried first and didn't apply to this process.
@@ -64,10 +66,11 @@ static void patched_cs_validate_page(vnode_t vp, memory_object_t pager, memory_o
     }
     FunctionCast(patched_cs_validate_page, orig_cs_validate)(vp, pager, page_offset, data, validated_p, tainted_p, nx_p);
     // Each set only matches its own bluetoothd build; on any other build nothing changes.
-    for (const auto &patch : BTLEAdv::kPatches)
-        if ((!patch.scanningOnly || patchScanning) && (!patch.dupFilter || patchDuplicateFilter))
-            KernelPatcher::findAndReplace(const_cast<void *>(data), PAGE_SIZE, patch.find, patch.size,
-                                          patch.replace, patch.size);
+    if (data)
+        for (const auto &patch : BTLEAdv::kPatches)
+            if ((!patch.scanningOnly || patchScanning) && (!patch.dupFilter || patchDuplicateFilter))
+                KernelPatcher::findAndReplace(const_cast<void *>(data), PAGE_SIZE, patch.find, patch.size,
+                                              patch.replace, patch.size);
     if (!keep)
         return;
     // Every recorded patch back, BlueToolFixup's included when its hook isn't in this chain. Only after a validation
@@ -132,6 +135,11 @@ static IOReturn patched_device_request(void *that, IOService *provider, Standard
 static uint32_t extraCommands {}, setAddresses {}, extraFailures {}, enableAddresses {};
 static BTLEAdv::PrivacyStats privacyStats {};   // under hciLock
 static bool privacyChanged {};
+// -btleadvlog, or itlawdlsched with bit 2 (ForbiddenItlwm's diagnostics): advertising parameters and enables as
+// bluetoothd sends them (IntelBTPatcherAdvLog.hpp; BTLEAdvAdvSets, BTLEAdvAdvLog). Read-only; under hciLock.
+static bool advLogOn {};
+static BTLEAdv::AdvLog advLog {};
+static void publishAdvLog();
 static void noteHook(const char *key, uint32_t value) {
     IORegistryEntry::getRegistryRoot()->setProperty(key, value, 32);
 }
@@ -157,6 +165,35 @@ struct VerifyArgs {
 };
 static mach_vm_address_t orig_apfs_verify {};
 static uint32_t verifyRescues {}, verifyRescueFailures {};
+
+// #121: _apfs_vnop_verify's address, found in the Boot KC's symbol table when Lilu's patcher loads
+// (IntelBTPatcherKcSymbol.hpp). Without keepsyms=1 the kernel frees that table about a second into boot, at about the time
+// APFS loads, so a lookup by name on APFS's load event can read freed memory (Lilu faulted at boot on one Mac).
+// Found early, the hook is routed by address and needs no lookup then. BTLEAdvVerifyLookup is the early lookup's
+// result (1 found, other values as BTLEAdv::KcLookup). With keepsyms=1, BTLEAdvVerifyLookupMatch is 1 when Lilu's
+// own lookup on APFS's load gives the same address.
+static bool apfsHookWanted {}, keepSymbols {};
+static mach_vm_address_t apfsVerifyAddress {};
+static const uint8_t *readRunningKC(void *, uint64_t addr, uint64_t) {
+    return reinterpret_cast<const uint8_t *>(addr);
+}
+static void findApfsVerify() {
+    uint32_t result = BTLEAdv::KcNoHeader;
+    MachInfo *kc = MachInfo::create();
+    if (kc) {
+        const mach_vm_address_t base = kc->findKernelBase();
+        MachInfo::deleter(kc);
+        uint64_t value = 0;
+        if (base)
+            result = BTLEAdv::kcFindSymbol(nullptr, readRunningKC, base, "com.apple.filesystems.apfs",
+                                           "_apfs_vnop_verify", value);
+        if (result == BTLEAdv::KcFound)
+            apfsVerifyAddress = value;
+    }
+    if (result != BTLEAdv::KcFound)
+        SYSLOG("btleadv", "integrity check: _apfs_vnop_verify not found in the Boot KC (%u)", result);
+    noteHook("BTLEAdvVerifyLookup", result);
+}
 
 static int patched_apfs_verify(VerifyArgs *args) {
     // Only checks of file data: no flags, or the filesystem's own context (VNODE_VERIFY_WITH_CONTEXT).
@@ -236,6 +273,45 @@ static IOReturn sendExtra(void *that, IOService *provider, const StandardUSB::De
     return result;
 }
 
+// Per set: requested interval range (ms), primary channel map (bits 37/38/39), TX power (dBm, 127 = no preference),
+// primary PHY, enabled now, enable/disable counts. Then the last 16 commands: uptime ms, P (parameters: max interval
+// ms, channels, TX power) or E/D (enable/disable, handle 255 = all sets, duration in 10 ms units).
+static void publishAdvLog() {
+    BTLEAdv::AdvLog copy;
+    IOLockLock(hciLock);
+    copy = advLog;
+    IOLockUnlock(hciLock);
+    char sets[600];
+    size_t used = size_t(snprintf(sets, sizeof(sets), "params %u, enables %u, malformed %u:", copy.paramsSeen,
+                                  copy.enablesSeen, copy.malformed));
+    for (unsigned h = 0; h < BTLEAdv::kAdvLogSets && used < sizeof(sets); ++h) {
+        const BTLEAdv::AdvSetParams &x = copy.sets[h];
+        if (!x.known)
+            continue;
+        used += size_t(snprintf(sets + used, sizeof(sets) - used,
+                                " h%u props 0x%x int %u.%u-%u.%u ms ch 0x%x tx %d phy %u %s (en %u dis %u);", h,
+                                x.properties, x.intervalMin * 625 / 1000, (x.intervalMin * 625 / 100) % 10,
+                                x.intervalMax * 625 / 1000, (x.intervalMax * 625 / 100) % 10, x.channelMap,
+                                int(x.txPower), x.primaryPhy, x.enabled ? "on" : "off", x.enables, x.disables));
+    }
+    IORegistryEntry::getRegistryRoot()->setProperty("BTLEAdvAdvSets", sets);
+    char ring[900];
+    used = 0;
+    const uint32_t total = copy.ringNext < BTLEAdv::kAdvLogRing ? copy.ringNext : BTLEAdv::kAdvLogRing;
+    const uint32_t show = total < 16 ? total : 16;
+    ring[0] = 0;
+    for (uint32_t k = 0; k < show && used < sizeof(ring); ++k) {
+        const BTLEAdv::AdvLogEntry &e = copy.ring[(copy.ringNext - show + k) % BTLEAdv::kAdvLogRing];
+        if (e.kind == 'P')
+            used += size_t(snprintf(ring + used, sizeof(ring) - used, " %u P h%u %u.%u ms ch 0x%x tx %d;", e.ms,
+                                    e.handle, e.intervalMs10 / 10, e.intervalMs10 % 10, e.channelMap, int(e.txPower)));
+        else
+            used += size_t(snprintf(ring + used, sizeof(ring) - used, " %u %c h%u d%u;", e.ms, e.kind, e.handle,
+                                    e.intervalMs10));
+    }
+    IORegistryEntry::getRegistryRoot()->setProperty("BTLEAdvAdvLog", ring);
+}
+
 static IOReturn patched_device_request(void *that, IOService *provider, StandardUSB::DeviceRequest &request, void *data,
                                        IOMemoryDescriptor *descriptor, unsigned int &length,
                                        IOUSBHostCompletion *completion, uint32_t timeout) {
@@ -249,7 +325,7 @@ static IOReturn patched_device_request(void *that, IOService *provider, Standard
             hciLength = min(size_t(request.wLength), sizeof(hci));
             lilu_os_memcpy(hci, data, hciLength);
         } else if (descriptor && descriptor->prepare(kIODirectionOut) == kIOReturnSuccess) {
-            hciLength = min(size_t(descriptor->getLength()), sizeof(hci));
+            hciLength = min(size_t(request.wLength), min(size_t(descriptor->getLength()), sizeof(hci)));
             descriptor->readBytes(0, hci, hciLength);
             descriptor->complete(kIODirectionOut);
         }
@@ -280,6 +356,8 @@ static IOReturn patched_device_request(void *that, IOService *provider, Standard
         BTLEAdv::notePrivacy(privacyStats, hci, hciLength);
         privacyChanged = true;
         action = BTLEAdv::onCommand(hciState, hci, hciLength, patchScanning);
+        if (advLogOn)
+            advLog.onCommand(hci, hciLength, nowNanoseconds() / 1000000ULL);
         IOLockUnlock(hciLock);
         if (lengthLock) {
             const uint64_t now = nowNanoseconds();
@@ -329,6 +407,11 @@ static IOReturn patched_device_request(void *that, IOService *provider, Standard
         noteHook("BTLEAdvFirstRequest", request.bRequest);
     }
     const IOReturn result = FunctionCast(patched_device_request, orig_device_request)(that, provider, request, data, descriptor, length, completion, timeout);
+    if (advLogOn && hciLength >= 3) {
+        const uint16_t op = uint16_t(hci[0] | hci[1] << 8);
+        if (op == BTLEAdv::kOpLeSetExtAdvParams || op == BTLEAdv::kOpLeSetExtAdvEnable)
+            publishAdvLog();
+    }
     if (hciLength >= 3 && privacyChanged) {
         const uint16_t op = uint16_t(hci[0] | hci[1] << 8);
         if (op == BTLEAdv::kOpLeAddResolving || op == BTLEAdv::kOpLeAddressResolution ||
@@ -387,20 +470,20 @@ static void captureInterruptPipe(void *that, StandardUSB::EndpointDescriptor con
 }
 
 // The pipe is created through one of two overloads, depending on the macOS version.
-static int patched_init_pipe(void *that, StandardUSB::EndpointDescriptor const *descriptor,
-                             StandardUSB::SuperSpeedEndpointCompanionDescriptor const *companion, void *controller,
-                             IOUSBHostDevice *device, void *interface, unsigned char a7, unsigned short a8) {
-    const int result = FunctionCast(patched_init_pipe, orig_init_pipe)(that, descriptor, companion, controller, device,
-                                                                       interface, a7, a8);
+static bool patched_init_pipe(void *that, StandardUSB::EndpointDescriptor const *descriptor,
+                              StandardUSB::SuperSpeedEndpointCompanionDescriptor const *companion, void *controller,
+                              IOUSBHostDevice *device, void *interface, unsigned char a7, unsigned short a8) {
+    const bool result = FunctionCast(patched_init_pipe, orig_init_pipe)(that, descriptor, companion, controller, device,
+                                                                        interface, a7, a8);
     captureInterruptPipe(that, descriptor, device);
     return result;
 }
 
-static int patched_init_pipe_config(void *that, StandardUSB::EndpointDescriptor const *descriptor,
-                                    StandardUSB::ConfigurationDescriptor const *config, void *controller,
-                                    IOUSBHostDevice *device, void *interface, unsigned char a7, unsigned short a8) {
-    const int result = FunctionCast(patched_init_pipe_config, orig_init_pipe_config)(that, descriptor, config, controller,
-                                                                                     device, interface, a7, a8);
+static bool patched_init_pipe_config(void *that, StandardUSB::EndpointDescriptor const *descriptor,
+                                     StandardUSB::ConfigurationDescriptor const *config, void *controller,
+                                     IOUSBHostDevice *device, void *interface, unsigned char a7, unsigned short a8) {
+    const bool result = FunctionCast(patched_init_pipe_config, orig_init_pipe_config)(that, descriptor, config, controller,
+                                                                                      device, interface, a7, a8);
     captureInterruptPipe(that, descriptor, device);
     return result;
 }
@@ -547,6 +630,11 @@ PluginConfiguration ADDPR(config) {
         // Advertising alone, to compare with both.
         patchScanning = !checkKernelArgument("-btlenoscan");
         patchDuplicateFilter = checkKernelArgument("-btleadvnodupfilter");
+        {
+            uint32_t sched = 0;
+            advLogOn = checkKernelArgument("-btleadvlog") ||
+                (PE_parse_boot_argn("itlawdlsched", &sched, sizeof(sched)) && (sched & 2));
+        }
         // For the integrity check of bluetoothd's patched pages (#62). Without any of these it stays off and the
         // pages are patched as before.
         pagesLock = IOLockAlloc();
@@ -568,23 +656,60 @@ PluginConfiguration ADDPR(config) {
             pageScratch = nullptr;
             pagesLock = nullptr;
         }
+        // -btleadvnoapfs skips the APFS hook (#121). The #62 crash after long uptimes can then come back.
+        const bool noApfs = checkKernelArgument("-btleadvnoapfs");
+        apfsHookWanted = pagesLock && !noApfs;
+        {
+            int keep = 0;
+            keepSymbols = PE_parse_boot_argn("keepsyms", &keep, sizeof(keep)) && keep;
+        }
         lilu.onPatcherLoadForce([](void *, KernelPatcher &patcher) {
+            // Before anything else: the Boot KC's symbols are only sure to be there this early (#121).
+            if (apfsHookWanted)
+                findApfsVerify();
             KernelPatcher::RouteRequest route("_cs_validate_page", patched_cs_validate_page, orig_cs_validate);
             if (!patcher.routeMultipleLong(KernelPatcher::KernelID, &route, 1))
                 SYSLOG("IntelBTPatcher", "failed to route cs validation");
         });
-        // Routed on its own: if it fails, bluetoothd is still patched, as before.
-        if (pagesLock)
+        // Routed on its own: if it fails, bluetoothd is still patched, as before. BTLEAdvVerifyHook: 1 routed,
+        // 0 failed, 2 skipped by -btleadvnoapfs, 3 skipped because the address wasn't found early and, without
+        // keepsyms=1, a lookup by name now could read freed memory.
+        if (noApfs) {
+            SYSLOG("btleadv", "-btleadvnoapfs: APFS integrity check hook skipped");
+            noteHook("BTLEAdvVerifyHook", 2);
+        } else if (apfsHookWanted)
             lilu.onKextLoadForce(&apfsInfo, 1, [](void *, KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size) {
                 if (index != apfsInfo.loadIndex)
                     return;
-                KernelPatcher::RouteRequest route("_apfs_vnop_verify", patched_apfs_verify, orig_apfs_verify);
-                const bool routed = patcher.routeMultipleLong(index, &route, 1, address, size);
-                if (!routed) {
-                    SYSLOG("IntelBTPatcher", "failed to route the integrity check");
+                mach_vm_address_t from = apfsVerifyAddress;
+                if (from && size && (from < address || from - address >= size))
+                    from = 0;   // not inside the APFS that loaded
+                if (keepSymbols) {
+                    // The symbols stay mapped, so Lilu's own lookup is safe: check the early address against it,
+                    // and use it if the early one is missing or differs.
+                    const mach_vm_address_t byName = patcher.solveSymbol(index, "_apfs_vnop_verify", address, size);
                     patcher.clearError();
+                    if (from)
+                        noteHook("BTLEAdvVerifyLookupMatch", byName == from ? 1 : 0);
+                    if (byName)
+                        from = byName;
                 }
-                noteHook("BTLEAdvVerifyHook", routed ? 1 : 0);
+                uint32_t state = 3;
+                if (from) {
+                    patcher.clearError();
+                    const mach_vm_address_t routed =
+                        patcher.routeFunctionLong(from, reinterpret_cast<mach_vm_address_t>(patched_apfs_verify), true);
+                    const bool ok = patcher.getError() == KernelPatcher::Error::NoError && routed && routed != EINVAL;
+                    orig_apfs_verify = ok ? routed : 0;
+                    state = ok ? 1 : 0;
+                    if (!ok) {
+                        SYSLOG("btleadv", "failed to route the integrity check");
+                        patcher.clearError();
+                    }
+                } else {
+                    SYSLOG("btleadv", "integrity check hook skipped: no early address and no keepsyms=1");
+                }
+                noteHook("BTLEAdvVerifyHook", state);
             });
         hciLock = IOLockAlloc();
         lengthLock = IOSimpleLockAlloc();

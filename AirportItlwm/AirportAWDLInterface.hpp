@@ -5,6 +5,7 @@
 #include "AWDLRequestedValue.hpp"
 #include "AWDLInactiveProtocol.hpp"
 #include <AWDLTxPass.hpp>
+#include <AWDLPeerCache.hpp>
 #include <IOKit/IOLocks.h>
 
 class ItlAWDLInterface : public IO80211AWDLProtocol {
@@ -22,17 +23,22 @@ public:
     IOReturn copyFrameConfiguration(FrameConfiguration*);
     void observeDataFrame(const uint8_t*, size_t);
     void acceptNativeRequests();
+    // -itlpeercache (AWDLPeerCache.hpp): post the chip's indications for the cache requests IO80211 sent, then ask
+    // IO80211 to cache the peers AWDL data flows with. From the driver's timers, on the work loop.
+    void runPeerCache();
     // Under the shared gate. Completes accepted packets and reports whether work remains.
     bool serviceTransmit();
     // Under the shared gate. Prepared TLVs for a master indication frame, if any.
-    bool copyMasterIndication(uint8_t *, size_t, size_t *);
+    bool copyMasterIndication(uint8_t *, size_t, size_t *, const uint8_t *execSlots = nullptr);
     bool hasMasterIndication() const { return masterIndicationLength != 0; }
     // -itlawdlumi: macOS's one-shot unicast MI (setAWDL_OOB_REQUEST), taken once by the sync builder.
-    bool takeUnicastMI(uint8_t *output, size_t capacity, size_t *written, uint8_t peer[6], uint64_t nowUS);
+    bool takeUnicastMI(uint8_t *output, size_t capacity, size_t *written, uint8_t peer[6], uint64_t nowUS,
+                       const uint8_t *execSlots = nullptr);
     void noteUnicastMISent();
     // Under the shared gate. Converts the oldest queued frame into a caller-owned buffer.
+    // holdList: further peer slots (-itlawdlmultipeer) whose frames can't be taken now; theirs park, every size.
     bool popTransmit(uint8_t *, size_t, size_t *, const uint8_t *holdPayloadFor, bool holdEverySize = false,
-                     const ItlAWDL::TxPassList *pass = nullptr);
+                     const ItlAWDL::TxPassList *pass = nullptr, const ItlAWDL::TxPassList *holdList = nullptr);
     // -itlawdlamsdutx: takes the oldest queued frame only if it is unicast data for `destination` that converts to at
     // most `maxLength` bytes, and nothing is parked (so it is the frame popTransmit would return next). Otherwise
     // nothing changes: no frame is taken to be put back.
@@ -87,7 +93,21 @@ public:
     IOReturn setCHANNEL(apple80211_channel_data*) override { return unsupported("setCHANNEL"); }
     IOReturn setAWDL_SYNC_PARAMS(apple80211_awdl_sync_params *data) override { return storeRequested(requested_AWDL_SYNC_PARAMS, data, "AWDL_SYNC_PARAMS"); }
     IOReturn setAWDL_SYNC_ENABLED(apple80211_awdl_sync_enabled *data) override;
-    IOReturn setAWDL_EXTENSION_STATE_MACHINE_PARAMETERS(apple80211_awdl_extension_state_machine_parameter *data) override { return storeRequested(requested_AWDL_EXTENSION_STATE_MACHINE_PARAMETERS, data, "AWDL_EXTENSION_STATE_MACHINE_PARAMETERS"); }
+    // Stored as before; the values are also published (ItlwmAWDLExtensionRequest), read-only: how long macOS wants the
+    // chip to stay on the AWDL channel past a window after multicast, unicast and action frames, and the minimum. The
+    // field order (unk1..unk4 = multicast, unicast, action, minimum) is decoded from IO80211/AppleBCMWLAN, not yet
+    // checked against a live request. Nothing acts on them yet.
+    IOReturn setAWDL_EXTENSION_STATE_MACHINE_PARAMETERS(apple80211_awdl_extension_state_machine_parameter *data) override {
+        const IOReturn result = storeRequested(requested_AWDL_EXTENSION_STATE_MACHINE_PARAMETERS, data,
+                                               "AWDL_EXTENSION_STATE_MACHINE_PARAMETERS");
+        if (result == kIOReturnSuccess && data) {
+            char text[160];
+            snprintf(text, sizeof(text), "sets %u; version %u; multicast %u, unicast %u, action %u, minimum %u",
+                     ++extensionRequestSets, data->version, data->unk1, data->unk2, data->unk3, data->unk4);
+            setProperty("ItlwmAWDLExtensionRequest", text);
+        }
+        return result;
+    }
     IOReturn setAWDL_ELECTION_ID(apple80211_awdl_election_id *data) override { return storeRequested(requested_AWDL_ELECTION_ID, data, "AWDL_ELECTION_ID"); }
     IOReturn setAWDL_BSSID(apple80211_awdl_bssid *data) override { return storeRequested(requestedBSSID, data, "AWDL_BSSID"); }
     IOReturn setAWDL_ELECTION_METRIC(apple80211_awdl_election_metric *data) override { return storeRequested(requested_AWDL_ELECTION_METRIC, data, "AWDL_ELECTION_METRIC"); }
@@ -108,7 +128,7 @@ public:
     IOReturn setAWDL_ENCRYPTION_TYPE(apple80211_encrypt*) override { return unsupported("setAWDL_ENCRYPTION_TYPE"); }
     IOReturn setAWDL_OOB_AUTO_REQUEST(apple80211_awdl_oob_request *) override;
     IOReturn setAWDL_TXCAL_PERIOD(apple80211_awdl_txcal_period*) override { return unsupported("setAWDL_TXCAL_PERIOD"); }
-    IOReturn setAWDL_AWDL_ADVERTISERS(awdl_peer_advert_add*) override { return unsupported("setAWDL_AWDL_ADVERTISERS"); }
+    IOReturn setAWDL_AWDL_ADVERTISERS(awdl_peer_advert_add*) override;   // the parent macOS elected, +0x26
     IOReturn setAWDL_DFSP_CONFIG(apple80211_awdl_dfsp_config*) override { return unsupported("setAWDL_DFSP_CONFIG"); }
     IOReturn setAWDL_DFSP_UCSA_CONFIG(apple80211_awdl_dfsp_ucsa_config*) override { return unsupported("setAWDL_DFSP_UCSA_CONFIG"); }
     IOReturn setCOMPANION_SKYWALK_IF_CREATE(apple80211_companion_skywalk_if_create*) override { return unsupported("setCOMPANION_SKYWALK_IF_CREATE"); }
@@ -206,7 +226,8 @@ private:
     uint16_t masterIndicationSampledLength = 0;
     unsigned masterIndicationUpdates = 0, masterIndicationRejected = 0;
     // the latest unicast MI request (one slot; a newer request replaces an unsent one).
-    bool buildMITLVs(const uint8_t *mi, size_t miLength, uint8_t *output, size_t capacity, size_t *written);
+    bool buildMITLVs(const uint8_t *mi, size_t miLength, uint8_t *output, size_t capacity, size_t *written,
+                     const uint8_t *execSlots);
     void storeUnicastMI(const apple80211_awdl_oob_request *);
     void publishUnicastMI();
     uint8_t umiBody[0x4b0] = {};
@@ -248,6 +269,7 @@ private:
     }
     // What macOS asks for as this Mac's AWDL channels (published only; the listener doesn't follow it yet).
     uint32_t requestedSequenceSets = 0;
+    uint32_t extensionRequestSets = 0;
     void publishRequestedSequence();
     void releaseNetworkResources();
     static UInt32 rejectTransmit(OSObject*, IOSkywalkTxSubmissionQueue*, IOSkywalkPacket *const*, UInt32, void*);
@@ -263,6 +285,14 @@ private:
     // peer-cache requests from IO80211 (sendIoctlToCachePeer), accepted only with -itlpeercache.
     bool peerCacheAccept = false;
     uint32_t peerCacheAdds = 0, peerCacheDeletes = 0, peerCacheOther = 0, peerCacheRefused = 0;
+    // -itlpeercache: the driver asks for data peers to be cached and answers with the chip's indications;
+    // -itlnopeercachereq turns the asking off (requests IO80211 sends on its own are still answered).
+    bool peerCacheAsk = false;
+    ItlAWDL::PeerCacheRequests peerCache{};
+    // IO80211's last request, for ITLAWDLPeerCache (only the last two address bytes are kept).
+    uint32_t peerCacheLastOp = 0, peerCacheLastVersion = 0;
+    uint8_t peerCacheLastPeer[2] = {};
+    void publishPeerCache();
     IOReturn unsupported(const char *operation) {
         setProperty("ItlwmAWDLLastUnsupported", operation);
         return kIOReturnUnsupported;

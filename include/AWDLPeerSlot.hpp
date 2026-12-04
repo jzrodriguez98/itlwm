@@ -55,11 +55,21 @@ struct PeerSlot {
     bool queueAllocPending = false;
     uint64_t txFailedUS = 0;     // when the send agreement failed before the firmware held a queue (retried later)
     uint32_t aggFailStreak = 0;  // aggregate copies that failed in a row (a held frame waits for the next try)
-    bool probeTried = false;
+    // Reply-delivery probes opened in this dialog (0 = none; old code's true/false still reads as 1/0), and the
+    // request count and time of the last one (AWDLBaTxRules.hpp).
+    uint8_t probeTried = 0;
+    uint32_t probeAsks = 0;
+    uint64_t probeLastUS = 0;
     uint64_t probeUntilUS = 0, lastRxPayloadUS = 0;
     // A further slot's own count of payload-sized frames to the peer (the bulk detector's input) and of our
     // ADDBA requests in the current round. Slot 0 uses the listener-wide awdlCoexTxDestFrames and BaTxAsks.
     uint32_t txFrames = 0, txAsks = 0;
+    // Diagnostic only (ITLAWDLPeerTraffic, read by airdrop_measure.sh): bulk frames (1200 bytes or more) sent to
+    // and received from the peer since its station was added, and the channel and width (MHz) its last bulk
+    // frame came in on. Nothing in the driver reads them.
+    uint32_t diagTxBulk = 0, diagRxBulk = 0;
+    uint16_t diagRxWidth = 0;
+    uint8_t diagRxChannel = 0;
     // A further slot's own view of its peer's schedule, from the peer's sync frames and data (slot 0 uses the
     // listener-wide awdlCoexPeerSchedule): its aggregate queue pauses while the peer is away, and frames sent singly
     // wait for the peer's availability window, as for slot 0.
@@ -132,7 +142,9 @@ inline PeerSlot *ownedSlotFor(PeerSlot *slots, unsigned usable, const uint8_t *p
 // its station is another peer's (the slot's own queue then refuses a request while it holds another peer's).
 // With more: the peer's own slot (station added or being added, or requests waiting), else the first free slot that
 // hasn't failed in this generation. A slot whose station is being added belongs to that peer. Null when there is none.
-inline PeerSlot *slotForRequest(PeerSlot *slots, unsigned usable, const uint8_t *peer, int generation) {
+// firstFree (test only, itlsimslotskip=N): free slots below it are never handed out (firstSkippedSlots).
+inline PeerSlot *slotForRequest(PeerSlot *slots, unsigned usable, const uint8_t *peer, int generation,
+                                unsigned firstFree = 0) {
     if (!usable)
         return nullptr;
     if (usable == 1)
@@ -143,12 +155,18 @@ inline PeerSlot *slotForRequest(PeerSlot *slots, unsigned usable, const uint8_t 
             (!s.added && !s.adding && samePeer(s.requests.peer(), peer)))
             return &slots[i];
     }
-    for (unsigned i = 0; i < usable; ++i) {
+    for (unsigned i = firstFree < usable ? firstFree : 0; i < usable; ++i) {
         PeerSlot &s = slots[i];
         if (!s.added && !s.adding && s.requests.empty() && (i == 0 || s.failedGen != generation))
             return &s;
     }
     return nullptr;
+}
+
+// Test only (itlsimslotskip=N, with several slots): the first slot a peer may be given, so a single phone can be
+// tested in a later slot as if other devices held the ones before it. Always leaves one slot; 0 without the flag.
+inline unsigned firstSkippedSlots(unsigned skip, unsigned usable) {
+    return usable > 1 && skip ? (skip < usable ? skip : usable - 1) : 0;
 }
 
 // How many slots a listener can use: one for each firmware station stationForSlot gives below the firmware's

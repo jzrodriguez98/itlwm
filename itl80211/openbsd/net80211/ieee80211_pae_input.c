@@ -142,13 +142,14 @@ ieee80211_eapol_key_input(struct ieee80211com *ic, mbuf_t m,
 
     /* discard EAPOL-Key frames with an unknown descriptor version */
     desc = info & EAPOL_KEY_VERSION_MASK;
-    if (ieee80211_node_allow_wpa3(ic, ni) &&
-        ni->ni_sae.sae_state == SAE_STATE_ACCEPTED) {
+    if (ieee80211_node_allow_wpa3(ic, ni)) {
         /*
-         * WPA3-Personal uses descriptor version 0 ("use the AKM's MIC"),
+         * WPA3-Personal requires SAE to complete before any EAPOL-Key frame
+         * is accepted, and uses descriptor version 0 ("use the AKM's MIC"),
          * which maps to AES-CMAC just like V3.
          */
-        if (desc != EAPOL_KEY_DESC_USE_AKM)
+        if (ni->ni_sae.sae_state != SAE_STATE_ACCEPTED ||
+            desc != EAPOL_KEY_DESC_USE_AKM)
             goto done;
     } else if (desc < EAPOL_KEY_DESC_V1 || desc > EAPOL_KEY_DESC_V3)
         goto done;
@@ -276,8 +277,10 @@ ieee80211_recv_4way_msg1(struct ieee80211com *ic,
             return;
         }
         memcpy(ni->ni_pmk, pmk->pmk_key, IEEE80211_PMK_LEN);
-    } else if (ieee80211_node_allow_wpa3(ic, ni) &&
-        ni->ni_sae.sae_state == SAE_STATE_ACCEPTED) {
+    } else if (ieee80211_node_allow_wpa3(ic, ni)) {
+        /* Never fall back to ic_psk on a WPA3-Personal (SAE) association. */
+        if (ni->ni_sae.sae_state != SAE_STATE_ACCEPTED)
+            return;
         /* SAE completed the commit/confirm exchange and derived the PMK. */
         memcpy(ni->ni_pmk, ni->ni_sae.sae_pmk, IEEE80211_PMK_LEN);
     } else    /* use pre-shared key */

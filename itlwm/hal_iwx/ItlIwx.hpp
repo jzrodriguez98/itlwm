@@ -531,7 +531,7 @@ public:
     int    iwx_send_bt_init_conf(struct iwx_softc *);
     int    iwx_send_soc_conf(struct iwx_softc *);
     int    iwx_send_update_mcc_cmd(struct iwx_softc *, const char *);
-    int    iwx_mcc_request(struct iwx_softc *, uint16_t, uint8_t, ItlAWDL::MccSample *, bool, uint32_t key = 0);
+    int    iwx_mcc_request(struct iwx_softc *, uint16_t, uint8_t, ItlAWDL::MccSample *, bool);
     bool    awdlCountryAnswer(struct iwx_softc *);
     void    awdlBaHandle(struct iwx_softc *);
     void    awdlBaTxStep(struct iwx_softc *);
@@ -539,7 +539,7 @@ public:
     bool    awdlBaTxQueueFull(struct iwx_softc *);
     void    awdlCountryScan(struct iwx_softc *);
     static void    mccProbeTimeout(void *);
-    int    iwx_mcc_apply_host_country(struct iwx_softc *, uint16_t);
+    static void    rfkillPollTimeout(void *);
     int    iwx_send_temp_report_ths_cmd(struct iwx_softc *);
     int    iwx_init_hw(struct iwx_softc *);
     int    iwx_init(struct _ifnet *);

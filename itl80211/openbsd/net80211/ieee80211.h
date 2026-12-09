@@ -1022,11 +1022,24 @@ enum ieee80211_edca_ac {
 /*-
  * Organizationally Unique Identifiers.
  * See http://standards.ieee.org/regauth/oui/oui.txt for a list.
+ *
+ * These must be objects with static storage duration. This tree is compiled
+ * as C++, where a compound literal is a temporary whose lifetime ends at the
+ * end of the full expression. ieee80211_add_rsn_body() stores the chosen OUI
+ * in a pointer and uses it several statements later, so with -O3 the compiler
+ * is allowed to drop the temporary's initialization and build the RSN IE with
+ * an uninitialised OUI. Access points then reject the (re)association with
+ * status 42 (bad pairwise cipher). A real object keeps the bytes valid for as
+ * long as the pointer is used.
  */
-#define ATHEROS_OUI	((const u_int8_t[]){ 0x00, 0x03, 0x7f })
-#define BROADCOM_OUI	((const u_int8_t[]){ 0x00, 0x90, 0x4c })
-#define IEEE80211_OUI	((const u_int8_t[]){ 0x00, 0x0f, 0xac })
-#define MICROSOFT_OUI	((const u_int8_t[]){ 0x00, 0x50, 0xf2 })
+static const u_int8_t atheros_oui[3] __attribute__((unused)) = { 0x00, 0x03, 0x7f };
+static const u_int8_t broadcom_oui[3] __attribute__((unused)) = { 0x00, 0x90, 0x4c };
+static const u_int8_t ieee80211_oui[3] __attribute__((unused)) = { 0x00, 0x0f, 0xac };
+static const u_int8_t microsoft_oui[3] __attribute__((unused)) = { 0x00, 0x50, 0xf2 };
+#define ATHEROS_OUI	atheros_oui
+#define BROADCOM_OUI	broadcom_oui
+#define IEEE80211_OUI	ieee80211_oui
+#define MICROSOFT_OUI	microsoft_oui
 
 #define	IEEE80211_AUTH_ALGORITHM(auth) \
 	((auth)[0] | ((auth)[1] << 8))

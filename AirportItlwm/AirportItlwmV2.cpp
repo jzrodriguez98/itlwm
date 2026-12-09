@@ -3924,14 +3924,11 @@ getCOUNTRY_CODE(OSObject *object,
     return kIOReturnSuccess;
 }
 
-extern void itlMccNoteMacOSCountry(const char *country);
-
 IOReturn AirportItlwm::
 setCOUNTRY_CODE(OSObject *object, struct apple80211_country_code_data *data)
 {
     if (!data || data->version > APPLE80211_VERSION)
         return kIOReturnBadArgument;
-    itlMccNoteMacOSCountry(reinterpret_cast<const char *>(data->cc));
 #ifdef AIRPORT_WCL
     if (!data)
         return kIOReturnBadArgument;

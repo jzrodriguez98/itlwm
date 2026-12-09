@@ -121,4 +121,91 @@ inline int irkCompletionStatus(const uint8_t *event, size_t length, uint16_t opc
     return uint16_t(event[3] | event[4] << 8) == opcode ? event[5] : -1;
 }
 
+// The answers bluetoothd is owed, oldest first: one per 0xFCE9 request, each given back by its marker's Command
+// Complete. A slot is reserved before the standard command goes out, because the controller can answer that
+// command before the sending thread gets back. Its own Command Complete then sets the slot's status, so bluetoothd
+// hears the controller's answer (0x0c Command Disallowed, say), not just that the USB transfer went through.
+// The controller answers in order, so the oldest slot still waiting is the one a resolving-list completion belongs
+// to. A slot with no command to wait for (unknown sub-op, failed send) is settled by the sender. Each clear starts
+// a new generation, so a sender holding a slot from before it can't touch the new ones.
+struct IrkMarkerQueue {
+    static constexpr uint8_t kCap = 16;
+    uint8_t status[kCap];
+    bool waiting[kCap];         // its standard command's own Command Complete hasn't arrived
+    uint8_t head, count;
+    uint32_t generation;
+    uint32_t refused, missed;   // non-zero answers passed on; markers answered before their command's completion
+};
+struct IrkMarkerSlot {
+    int index;                  // -1: queue full
+    uint32_t generation;
+};
+
+inline IrkMarkerSlot reserveIrkMarker(IrkMarkerQueue &q, bool waitForCommand) {
+    if (q.count >= IrkMarkerQueue::kCap)
+        return {-1, q.generation};
+    const int index = (q.head + q.count) % IrkMarkerQueue::kCap;
+    q.status[index] = 0x00;
+    q.waiting[index] = waitForCommand;
+    ++q.count;
+    return {index, q.generation};
+}
+
+// The sender's own answer for its slot (0x1f when the command couldn't be sent, 0x11 for an unknown sub-op).
+inline void settleIrkMarker(IrkMarkerQueue &q, IrkMarkerSlot slot, uint8_t status) {
+    if (slot.index < 0 || slot.generation != q.generation)
+        return;
+    q.status[slot.index] = status;
+    q.waiting[slot.index] = false;
+}
+
+// A Command Complete of LE Add/Remove/Clear Resolving List: its status goes to the oldest waiting slot. Returns the
+// status, or -1 if the event isn't one of those or no slot waits (a completion this didn't ask for).
+inline int noteIrkCommandCompletion(IrkMarkerQueue &q, const uint8_t *event, size_t length) {
+    int status = irkCompletionStatus(event, length, kOpResolvingAdd);
+    if (status < 0)
+        status = irkCompletionStatus(event, length, kOpResolvingRemove);
+    if (status < 0)
+        status = irkCompletionStatus(event, length, kOpResolvingClear);
+    if (status < 0)
+        return -1;
+    for (uint8_t i = 0; i < q.count; ++i) {
+        const int index = (q.head + i) % IrkMarkerQueue::kCap;
+        if (q.waiting[index]) {
+            q.status[index] = uint8_t(status);
+            q.waiting[index] = false;
+            return status;
+        }
+    }
+    return -1;
+}
+
+// The marker's completion arrived: the oldest slot's answer, removed from the queue. False if none is pending.
+inline bool takeIrkMarker(IrkMarkerQueue &q, uint8_t &status) {
+    if (!q.count)
+        return false;
+    status = q.status[q.head];
+    if (q.waiting[q.head])
+        ++q.missed;
+    else if (status)
+        ++q.refused;
+    q.head = uint8_t((q.head + 1) % IrkMarkerQueue::kCap);
+    --q.count;
+    return true;
+}
+
+// The marker for the newest slot couldn't be sent: no completion will come for it.
+inline void dropIrkMarker(IrkMarkerQueue &q, IrkMarkerSlot slot) {
+    if (slot.index < 0 || slot.generation != q.generation || !q.count)
+        return;
+    if ((q.head + q.count - 1) % IrkMarkerQueue::kCap == slot.index)
+        --q.count;
+}
+
+inline void clearIrkMarkers(IrkMarkerQueue &q) {
+    q.head = 0;
+    q.count = 0;
+    ++q.generation;
+}
+
 }  // namespace BTLEAdv

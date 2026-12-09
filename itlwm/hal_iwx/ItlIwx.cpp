@@ -1069,6 +1069,8 @@ static int awdlCoexAddingGen = -1;
 static uint32_t awdlCoexAddingOwner, awdlCoexAddingNext;
 static bool awdlCoexRemoveRequested;
 static int awdlCoexOrphanGen = -1;
+// A queue whose teardown failed, kept so a reset or late completion still knows it is the listener's.
+static int awdlCoexOrphanQueue = -1;
 static int awdlCoexGeneration = -1;
 static int awdlCoexBaGen = -1;
 static inline bool awdlGenMatches(const struct iwx_softc *sc, int qGen, bool allowPrevious)
@@ -1096,8 +1098,6 @@ static inline ItlAWDL::PeerSlot *awdlPeerForTxQueueInGen(const struct iwx_softc 
 // -itlawdlsamples: raw frame samples in the registry. They can hold addresses and service records, and
 // any local user can read the registry, so they are off unless asked for.
 static bool awdlRawSamples;
-// A queue whose teardown failed, kept so a reset or late completion still knows it is the listener's.
-static int awdlCoexOrphanQueue = -1;
 // Set by setup just before it asks for the queue: TVQM checks them after the firmware's answer, before it
 // adopts a host ring, so a stale answer can't install one.
 static uint32_t awdlReclaimRefused; // Completion boundaries refused by iwx_txq_reclaim_ok.
@@ -3796,12 +3796,12 @@ iwx_reset_tx_ring(struct iwx_softc *sc, struct iwx_tx_ring *ring)
             if (data->in) {
                 ieee80211_release_node(&sc->sc_ic, &data->in->in_ni);
                 data->in = nullptr;
-        const bool stopping = (sc->sc_flags & IWX_FLAG_SHUTDOWN) != 0;
             }
             awdlMonitorPending = nullptr;
             awdlTxLog("single-frame pending ownership returned during ring reset\n");
         }
         // The listener's frames hold a node reference, released on completion; a reset has to release it too.
+        const bool stopping = (sc->sc_flags & IWX_FLAG_SHUTDOWN) != 0;
         if (data->m != NULL && data->in &&
             (awdlCoexQueueMatches(sc, ring->qid, stopping) ||
              awdlCoexOrphanMatches(sc, ring->qid, stopping) ||
@@ -3817,13 +3817,13 @@ iwx_reset_tx_ring(struct iwx_softc *sc, struct iwx_tx_ring *ring)
             //            bus_dmamap_unload(sc->sc_dmat, data->map);
             mbuf_freem(data->m);
             data->m = NULL;
-        awdlCoexOrphanGen = -1;
-    }
         }
     }
 
     if (awdlCoexOrphanMatches(sc, ring->qid, (sc->sc_flags & IWX_FLAG_SHUTDOWN) != 0)) {
         awdlCoexOrphanQueue = -1;
+        awdlCoexOrphanGen = -1;
+    }
     if (ring->qid == IWX_INVALID_QUEUE || !ring->desc) {
         return;
     }
@@ -9441,7 +9441,6 @@ bool itlAWDLClockState(ItlAWDL::ElectionAdvert *advert, ItlAWDL::Clock *clock)
 }
 
 static void awdlStopTimers()
-    timeout_free(&rfkillPollTimer);
 {
     // Set first; every arm site checks it inside the command gate, and the frees below run in the gate,
     // so work that was already past its check finishes, and its timer is freed after it.
@@ -9451,6 +9450,7 @@ static void awdlStopTimers()
     timeout_free(&awdlRxTimer);
     timeout_free(&awdlSchedFollowTimer);
     timeout_free(&mccProbeTimer);
+    timeout_free(&rfkillPollTimer);
     task_del(systq, &awdlSchedFollowTaskEntry);
     task_del(systq, &awdlCoexTxTaskEntry);
     task_del(systq, &awdlCoexTaskEntry);
@@ -22458,8 +22458,6 @@ awdlCoexTxTeardown(struct iwx_softc *sc)
     const int rmErr = gen == sc->sc_generation ? iwx_send_cmd_pdu(sc, IWX_REMOVE_STA, 0, sizeof(rm), &rm) : 0;
     // A firmware restart while waiting: the restart resets the ring, and the new generation's state is
     // left alone.
-            awdlCoexOrphanGen = gen;
-        }
     if (gen != sc->sc_generation)
         return 0;
     // Only when the firmware has let go of the queue is the ring freed here, with its node references.
@@ -22469,6 +22467,8 @@ awdlCoexTxTeardown(struct iwx_softc *sc)
             iwx_reset_tx_ring(sc, &sc->txq[awdlCoexQueue]);
         else {
             awdlCoexOrphanQueue = awdlCoexQueue;
+            awdlCoexOrphanGen = gen;
+        }
     }
     awdlCoexTxStaAdded = false;
     awdlCoexInFlight = false;

@@ -72,7 +72,7 @@ public:
     IOReturn getAWDL_ELECTION_ID(apple80211_awdl_election_id *data) override { return readRequested(requested_AWDL_ELECTION_ID, data); }
     IOReturn getAWDL_ELECTION_METRIC(apple80211_awdl_election_metric *data) override { return readRequested(requested_AWDL_ELECTION_METRIC, data); }
     IOReturn getAWDL_SYNCHRONIZATION_CHANNEL_SEQUENCE(apple80211_awdl_sync_channel_sequence *data) override { return readRequested(requested_AWDL_SYNCHRONIZATION_CHANNEL_SEQUENCE, data); }
-    IOReturn getPEER_CACHE_MAXIMUM_SIZE(apple80211_peer_cache_maximum_size*) override { return unsupported("getPEER_CACHE_MAXIMUM_SIZE"); }
+    IOReturn getPEER_CACHE_MAXIMUM_SIZE(apple80211_peer_cache_maximum_size*) override;
     IOReturn getAWDL_MASTER_CHANNEL(apple80211_awdl_master_channel *data) override { return readRequested(requested_AWDL_MASTER_CHANNEL, data); }
     IOReturn getAWDL_SYNC_STATE(apple80211_awdl_sync_state *data) override { return nativeState.getState(data); }
     IOReturn getAWDL_ELECTION_RSSI_THRESHOLDS(apple80211_awdl_election_rssi_thresholds *data) override { return readRequested(requested_AWDL_ELECTION_RSSI_THRESHOLDS, data); }
@@ -284,7 +284,7 @@ private:
     uint32_t managementSubmissions = 0;
     // peer-cache requests from IO80211 (sendIoctlToCachePeer), accepted only with -itlpeercache.
     bool peerCacheAccept = false;
-    uint32_t peerCacheAdds = 0, peerCacheDeletes = 0, peerCacheOther = 0, peerCacheRefused = 0;
+    uint32_t peerCacheAdds = 0, peerCacheUpdates = 0, peerCacheDeletes = 0, peerCacheOther = 0, peerCacheRefused = 0;
     // -itlpeercache: the driver asks for data peers to be cached and answers with the chip's indications;
     // -itlnopeercachereq turns the asking off (requests IO80211 sends on its own are still answered).
     bool peerCacheAsk = false;

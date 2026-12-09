@@ -68,6 +68,7 @@ inline bool extendWithPeerTLVs(uint8_t *tlvs, size_t *length, size_t capacity, c
     const size_t old = *length;
     if (old > capacity) return false;
     const uint8_t *election = nullptr;
+    size_t electionLength = 0;
     // A template that already carries macOS's own data rate TLV (7), as it does once the driver reports its
     // HT and VHT capabilities, keeps it: ours isn't added on top.
     bool nativeRates = false;
@@ -78,7 +79,7 @@ inline bool extendWithPeerTLVs(uint8_t *tlvs, size_t *length, size_t capacity, c
         const uint8_t type = tlvs[offset];
         if (type == 5 || type == 18) return false;
         if (type == 7) nativeRates = true;
-        if (type == 24 && count >= 28) election = tlvs + offset + 3;
+        if (type == 24 && count >= 28) { election = tlvs + offset + 3; electionLength = count; }
         offset += 3 + count;
     }
     const size_t suffix = nativeRates ? 0 : peerTLVSuffixBytes;
@@ -89,7 +90,12 @@ inline bool extendWithPeerTLVs(uint8_t *tlvs, size_t *length, size_t capacity, c
         // our distance and the master's metric; our own metric and counter stay as macOS set them.
         uint8_t *v = const_cast<uint8_t *>(election);
         for (unsigned i = 0; i < 6; ++i) { v[i] = election2->master[i]; v[6 + i] = election2->sync[i]; }
-        write32(v + 12, election2->masterCounter);
+        // When we are the master, its counter is our own from this template, as on Apple devices (master
+        // counter = self counter). The election's copy is from an earlier template and lagged one step behind
+        // at each counter change (frame parity report, fix 4).
+        bool selfMaster = electionLength >= 40;
+        for (unsigned i = 0; i < 6 && selfMaster; ++i) selfMaster = election2->master[i] == address[i];
+        write32(v + 12, selfMaster ? read32(election + 36) : election2->masterCounter);
         write32(v + 16, election2->height);
         write32(v + 20, election2->masterMetric);
     }
@@ -131,7 +137,8 @@ inline bool extendWithPeerTLVs(uint8_t *tlvs, size_t *length, size_t capacity, c
 // Prepares the peer manager's master indication TLVs for our frame builder. Native
 // sync (4) goes, since the builder supplies it. Native channel sequence (18) goes
 // because it advertises hopping this radio doesn't do; extendWithPeerTLVs adds a
-// channel-6 one. Election (5) and data rate (7) go so they aren't duplicated.
+// channel-6 one. Election (5) goes so it isn't duplicated. macOS's own data rate TLV (7) stays in its place, as in
+// a real Mac's master indication (frame parity report, fix 5); extendWithPeerTLVs then adds none.
 // Everything else, including services and ARPA, is kept byte for byte.
 // True when bytes from macOS's master indication request are a complete run of TLVs that ends exactly
 // at length and holds an election v2 TLV (type 24, at least 28 bytes), which the frame builder needs
@@ -160,7 +167,7 @@ inline bool buildMasterIndicationTLVs(const uint8_t *source, size_t length, cons
         const size_t count = read16(source + offset + 1);
         if (count > length - offset - 3) return false;
         const uint8_t type = source[offset];
-        if (type != 4 && type != 18 && type != 5 && type != 7) {
+        if (type != 4 && type != 18 && type != 5) {
             if (capacity - used < 3 + count) return false;
             for (size_t i = 0; i < 3 + count; ++i) output[used + i] = source[offset + i];
             used += 3 + count;

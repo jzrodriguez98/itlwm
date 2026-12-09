@@ -1855,7 +1855,13 @@ ieee80211_recv_probe_resp(struct ieee80211com *ic, mbuf_t m,
                 htcaps = frm;
                 break;
             case IEEE80211_ELEMID_HTOP:
+                /* OpenBSD b5c5cec: reject off-primary HT/VHT beacons below. */
+                if (frm[1] < 22) {
+                    ic->ic_stats.is_rx_elem_toosmall++;
+                    break;
+                }
                 htop = frm;
+                chan = frm[2];
                 break;
             case IEEE80211_ELEMID_TIM:
                 if (frm[1] > 3) {
@@ -3135,6 +3141,14 @@ ieee80211_recv_disassoc(struct ieee80211com *ic, mbuf_t m,
                           ic->ic_state == IEEE80211_S_RUN);
             int roamscan = bgscan &&
                         (ic->ic_flags & IEEE80211_F_DISABLE_BG_AUTO_CONNECT) == 0;
+            /*
+             * A disassoc only ends an association we have. Before that it refers to a stale session: after
+             * sleep the AP may still hold one and drop it with a disassoc when the new AUTH arrives. Moving to
+             * ASSOC then sends an assoc request the AP ignores (not authenticated) and the join times out.
+             * mac80211 ignores it likewise. From deeveedee-git/itlwm 52eef47.
+             */
+            if (ic->ic_state < IEEE80211_S_ASSOC)
+                break;
             if (!roamscan) /* ignore disassoc during bgscan */
                 ieee80211_new_state(ic, IEEE80211_S_ASSOC,
                                     IEEE80211_FC0_SUBTYPE_DISASSOC);

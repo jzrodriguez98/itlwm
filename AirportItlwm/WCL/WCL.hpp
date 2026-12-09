@@ -549,6 +549,27 @@ inline bool decodeScan(const void *buffer, size_t length, ScanRequest &out) {
     out.ssidLength = ssidLength;
     out.channelCount = count;
     memcpy(out.ssid, p + 0x20, ssidLength);
+    // When capabilities[9] bit 1 is set, Apple80211Scan writes SCAN_SSID_LIST
+    // (used by airportd for Instant Hotspot) into the trailing apple80211_ssid_data
+    // array, which IO80211ScanRequest::getScanRequestForDriver copies to
+    // +0x1318 count, +0x131c entries (10 x 0x38: +0 version, +4 len, +8 ssid).
+    if (out.ssidLength == 0 && length >= 0x1344) {
+        uint32_t listCount = read32(p + 0x1318);
+        if (listCount > 10)
+            listCount = 10;
+        for (uint32_t i = 0; i < listCount; ++i) {
+            size_t off = 0x131c + size_t(i) * 0x38;
+            if (off + 0x28 > length)
+                break;
+            uint32_t listVer = read32(p + off);
+            uint32_t listLen = read32(p + off + 4);
+            if (listVer == 1 && listLen > 0 && listLen <= 32) {
+                out.ssidLength = listLen;
+                memcpy(out.ssid, p + off + 8, listLen);
+                break;
+            }
+        }
+    }
     memcpy(out.bssid, p + 0x14, 6);
     // Native entries are apple80211_channel: version, channel, flags (12 bytes).
     for (uint32_t i = 0; i < count; ++i) {

@@ -39,6 +39,22 @@ inline MoveWait moveWait(bool widen, uint64_t now, uint64_t sinceUS, uint64_t la
     return MoveWait::None;
 }
 
+// A move whose drain timed out flushed and removed the listener's station and queue first. Once that teardown
+// succeeded the firmware holds none of the listener's frames, so a fresh station and queue can be set up again:
+// after the PHY and MAC moved (Moved), or when the move was called off before the PHY was touched (Untouched).
+// Not when the PHY or MAC state is unknown, a peer station couldn't be removed, or the listener itself changed
+// (its re-add sets up TX on its own). At most kDrainRebuildsPerGeneration times per firmware generation, so a
+// queue that wedges every time ends as before: TX off until the firmware restarts.
+enum class MoveEnd : uint8_t { Moved, Untouched, PhyUncertain, MacFailed, PeerRemoveFailed, ListenerChanged };
+constexpr uint32_t kDrainRebuildsPerGeneration = 4;
+
+inline bool rebuildAfterDrain(bool drainTornDown, MoveEnd end, uint32_t rebuildsThisGeneration)
+{
+    if (!drainTornDown || rebuildsThisGeneration >= kDrainRebuildsPerGeneration)
+        return false;
+    return end == MoveEnd::Moved || end == MoveEnd::Untouched;
+}
+
 inline unsigned block80First(unsigned ch)
 {
     if (ch >= 149 && ch <= 161 && (ch - 149) % 4 == 0)

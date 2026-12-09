@@ -28,6 +28,9 @@
 #endif
 
 #include "ItlDriverInfo.hpp"
+#ifndef AIRPORT_WCL
+#include <ItlNativeScan.hpp>
+#endif
 #include "ItlDriverController.hpp"
 
 #include <net80211/ieee80211_var.h>
@@ -46,8 +49,18 @@ public:
     virtual IOReturn disable(IONetworkInterface *interface) = 0;
 
     virtual struct ieee80211com *get80211Controller() = 0;
+    // When connected, tells the network the Mac is leaving (a deauthentication) before the firmware stops or the
+    // system shuts down, as Linux and Apple's driver do (#130). Nothing when not connected.
+    virtual void leaveNetwork() {}
+#ifndef AIRPORT_WCL
+    virtual IOReturn startNativeScan(const ItlNativeScan::Request &) { return kIOReturnUnsupported; }
+    virtual IOReturn pollNativeScan(bool) { return kIOReturnUnsupported; }
+#endif
 #ifdef AIRPORT_WCL
     virtual IOReturn setScanHomeAwayTime(uint32_t) { return kIOReturnUnsupported; }
+    // Applies the station MAC address already set on the interface (ac_enaddr) without restarting the firmware,
+    // as Apple's Broadcom driver does (#130). kIOReturnUnsupported: the caller restarts the firmware instead.
+    virtual IOReturn applyMacAddress() { return kIOReturnUnsupported; }
 #endif
 
     virtual ItlDriverInfo *getDriverInfo() = 0;

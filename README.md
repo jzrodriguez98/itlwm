@@ -4,6 +4,7 @@
 
 This fork enables itlwm loading with AppleVTD enabled in macOS Tahoe and Airportitlwm kexts loading in Tahoe and Sequoia without root patches and with AppleVTD enabled. The fork kext binaries also allow bi-directional Airdrop support in Tahoe and Sequoia. Patching is based on and testing being done using a AX201 wifi chip and the AX210 wifi chip below, but other Intel WiFi card families should work with the fork kexts, except for BE200.
 
+https://a.co/d/0hY4N3fQ EDUP PCIE WiFi 6E Card AX210 Bluetooth 5.2 AX5400M 802.11ax Tri-Band 6G/5.8G/2.4GHz Heat Sink 6dBi Antenna PCI-E Wireless Network Cards for Desktop PC Support Windows 11/10 64-bit. Since the WiFi card I have is not currently for sale, you can try another Intel WiFi from the same seller that appears to be very similar: https://a.co/d/0eSV7HVj
 https://a.co/d/0hY4N3fQ EDUP PCIE WiFi 6E Card AX210 Bluetooth 5.2 AX5400M 802.11ax Tri-Band 6G/5.8G/2.4GHz Heat Sink 6dBi Antenna PCI-E Wireless Network Cards for Desktop PC Support Windows 11/10 64-bit. Since the WiFi card I have is not currently for sale, you can try another Intel WiFi from the same seller that appears to be very similar:
 https://a.co/d/0eSV7HVj
 
@@ -15,7 +16,7 @@ https://a.co/d/0eSV7HVj
    
 A lot of credits to [laobamac](https://github.com/laobamac) who enhanced Aiportitlwm to support loading in macOS Tahoe and Sequoia with AppleVTD enabled. I leveraged his implementation of IOMMU / DMA enabling AppleVTD in Airportitlwm to enhance my initial implementation of itlwm with AppleVTD enabled, and to YBronst for creating the first iteration of this downstream repository, generating the initial patches and builds attempting to allow AppleVTD enabling with this kext and sharing it with me to continue the development. 
 
-Kudos to [retropineaple](https://github.com/retropineaple) for enabling Airdrop in Intel wifi+bluetooth cards. I integrated the code from [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm) into this fork to build and release from this fork the necessary `AirportItlwm.kext` and `IntelBTPatcher.kext` builds for Sequoia and Tahoe with Airdrop support for the benefit of all community users. I tested Airdrop in my AX210 transferring files from my iPhone to my hackintosh and viceversa, and it works and gets better and faster with every new release. The code to enable Airdrop is published in the Airdrop-test branch.
+Kudos to [retropineaple](https://github.com/retropineaple) for enabling Airdrop in Intel wifi+bluetooth cards. I integrated the code from [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm) into this fork to build and release from this fork the necessary `AirportItlwm.kext` and `IntelBTPatcher.kext` builds for Sequoia and Tahoe with Airdrop support for the benefit of all community users. I tested Airdrop in my AX210 transferring files from my iPhone to my hackintosh and viceversa, and it works and gets better and faster with every new release. The current integration is maintained in the `airdrop-master-integration` branch.
 
 **This fork builds the Bluetooth advertising kext as `IntelBTPatcher.kext` from the `IntelBTPatcher/` source folder.**
 
@@ -75,16 +76,18 @@ https://github.com/jzrodriguez98/MSI-Z590-A-Pro-macOS-26/blob/main/OC/config.pli
 
 **Airdrop Support Boot flags**
 
-AirDrop is off unless its flags are set, so with none of them AirportItlwm behaves like the traditional AirportItlwm kext. The 0.6.0-beta.4 needs a long list of flags, while 0.7.0 alpha and beta releases simplified the number of boot flags and introduced some experimental flags. The Tahoe and Sequoia builds use the same flags. Simpler defaults will be introduced as ForbiddenItlwm repo evolves and introduces more enhancements that I plan to bring into my fork.
+This integration update follows ForbiddenItlwm 0.7.0-beta.3 (upstream commit `5271d05`). The beta.1 AirDrop scheduler and multi-device Block Ack defaults remain; beta.2 added opt-in Instant Hotspot and lid-wake behavior. Beta.3 restores standard Intel LAR for the card: it learns its regulatory country from nearby networks, while optional `itlwm_cc=<CC>` now sets only the country macOS uses. The beta.3 code also fixes firmware-restart queue recovery, hardware airplane-switch recovery, a post-sleep join case, and scan-result aging; Tahoe 26.7.3 build 25G416 is added to the verified-build list. `-btleadv` remains the only required argument for AirDrop and enables this fork’s `IntelBTPatcher.kext`; optional flags remain optional. Tahoe and Sequoia use the same AirDrop argument names. Upstream reports its beta hardware test on Tahoe; Sequoia builds and Instant Hotspot are checked offline or remain untested as described in the upstream release notes.
 
 **The tested boot-args set (Note that experimental flags were introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits - more details below)**
 
 Add all of these to `boot-args`, on one line, separated by spaces:
 
 ```
--btleadv -btleadvnodupfilter -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3
+-btleadv -btleadvnodupfilter -itlawdlamsdurx -itlawdlamsdutx -itlwmwpa3 -btleadvlocalkeys -btleadvirklist
 ```
 **Important:** -btleadv boot arg is mandatory; if not added the IntelBTPatcher kext will not work.
+
+Optional behaviors: `-btleadvlocalkeys -btleadvirklist` enables the Instant Hotspot Bluetooth path (requires `-btleadv`; tested upstream on Tahoe, untested on Sequoia/Sonoma); `itlwm_cc=<CC>` sets only the country macOS uses and must name the country where you are physically located; `-itlwmlidwake` opts into earlier Wi-Fi recovery after opening the lid. These flags are not required for ordinary AirDrop.
 
 What each boot flag does:
 
@@ -131,6 +134,8 @@ If you are using IntelBTUnified.kext from  [laguillo](https://github.com/laguill
 | `-itlawdlanybuild` | Starts AirDrop on a macOS build the driver hasn't verified. **Risk of a kernel panic.** Only for testing a new build, from a USB stick. It doesn't override the check of Apple's AWDL function table |
 | `itlawdlbtcoex=1` | Firmware Bluetooth coexistence mode 1. Fixed choppy Bluetooth audio during AirDrop on an older test build. Before 0.5.1 it only took effect in the monitor test mode |
 | `-itlawdlsamples` | Publishes raw frame samples in the I/O Registry for debugging. **They can hold device names and addresses.** Never share them publicly, and don't leave the flag on |
+| `-itlawdlpeerhandoff` | When all peer stations are occupied, lets the least-recently-active peer yield a slot to a new device | You regularly use AirDrop with many nearby Apple devices |
+| `-itlawdlnocachestations` | Turns off station lifecycle tracking based on macOS's AWDL peer cache; diagnostic/comparison use | Troubleshooting a peer-cache issue |
 
 **Comparison flags**
 
@@ -152,7 +157,7 @@ These restore earlier behaviour, for A/B testing only. Leave them off.
 
 - **`-itlawdlcoexlowlat`** is disabled in this build and ignored. On the AX211 the firmware rejected the low-latency command, and normal Wi-Fi went down with it.
 - **The dedicated-mode test flags:** `-itlawdlrx` and the flags that build on it (`-itlawdlqueue`, `-itlawdl6`, `-itlawdloneshot`, `-itlawdlsyncprobe` and the other train and probe flags, `-itlawdlch149`, `itlawdlcc=`). They put the card in monitor mode, so normal Wi-Fi is down. They are kept for development.
-- **Country overrides.** Nothing here changes the country's rules, and nothing should. (From 0.5.0 the driver uses channels the firmware marks passive once it has heard a network there, as Linux does; that needs no flag.) `itlwm_cc` only changes the code macOS displays. It doesn't open channel 149.
+- **Country overrides.** `itlwm_cc=<CC>` sets the stated country macOS uses; the card continues to learn and enforce its regulatory country through standard Intel LAR. Use only the country where you are physically located. This is not a channel-unlock flag.
 
 For more details about boot-args enabling AirDrop support you can refer to the original fork, [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)
 

@@ -19,7 +19,8 @@ constexpr uint8_t kSlotFlagPromiscStart = 0x1, kSlotFlagPromiscEnd = 0x2, kSlotF
                   kSlotFlagStationEnd = 0x8;
 
 // A receive-filter or station change: 'P' promiscuous receive on, 'p' off, 'S' a peer station added, 's' removed
-// (arg = peer slot), 'X' a station removed because the peer was no longer heard (arg = slot).
+// (arg = peer slot), 'X' a station removed because the peer was no longer heard, 'I' because it was idle, 'C' because
+// macOS uncached it (AWDLCacheStations.hpp) (arg = slot).
 struct SlotEvent {
     uint32_t ms;            // uptime
     char kind;

@@ -604,6 +604,10 @@ struct ieee80211com {
     uint8_t ic_ppe_thres[IEEE80211_HE_PPE_THRES_MAX_LEN]; /* Holds the PPE Thresholds data. */
 
 	TAILQ_HEAD(, ieee80211_ess)	 ic_ess;
+    /* Roams started by background scan (ieee80211_node_switch_bss) and the access point of the last one, so the
+     * driver can report how each ended to IO80211 (ItlInfraReport.hpp, event 80). */
+    uint32_t ic_roam_starts;
+    uint8_t ic_roam_target[IEEE80211_ADDR_LEN];
 };
 #define	ic_if		ic_ac.ac_if
 #define	ic_softc	ic_if.if_softc

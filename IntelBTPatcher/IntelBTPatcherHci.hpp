@@ -51,7 +51,7 @@ inline bool same(const uint8_t *a, const uint8_t *b) {
 }
 // hci is the whole command, opcode first. Call this for every outgoing command. The returned
 // action must be sent after the command itself, since a set exists only after 0x2036.
-inline Action onCommand(State &s, const uint8_t *hci, size_t length, bool extendedScanning) {
+inline Action onCommand(State &s, const uint8_t *hci, size_t length, bool extendedScanning, bool irkList = false) {
     Action a{};
     if (!hci || length < 3) return a;
     const uint16_t op = uint16_t(hci[0] | hci[1] << 8);
@@ -136,15 +136,20 @@ inline Action onCommand(State &s, const uint8_t *hci, size_t length, bool extend
         if (!s.haveGeneralAddress)      // audit P-R07
             s.haveAddress = false;
         break;
-    case kOpLeEventMask:
-        // Extended scanning reports are bit 12, which bluetoothd leaves off for this chip.
-        if (extendedScanning && length >= 11 && !(hci[4] & 0x10)) {
+    case kOpLeEventMask: {
+        // Bit 12 (0x10): LE Extended Advertising Report, which bluetoothd leaves off for this chip.
+        // Bit 9 (0x02): LE Enhanced Connection Complete, needed with -btleadvirklist so bluetoothd's
+        // enhanced handler converts resolved Peer_Address_Type 0x02/0x03 into Public/Random identity
+        // addresses instead of rejecting the resolved connection as an untracked Random address.
+        const uint8_t want = uint8_t((extendedScanning ? 0x10 : 0) | (irkList ? 0x02 : 0));
+        if (want && length >= 11 && (hci[4] & want) != want) {
             a.sendEventMask = true;
             for (unsigned i = 0; i < 11; ++i) a.output[i] = hci[i];
-            a.output[4] |= 0x10;
+            a.output[4] |= want;
             a.outputLength = 11;
         }
         break;
+    }
     default:
         break;
     }

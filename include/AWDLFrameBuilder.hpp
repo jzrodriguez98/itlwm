@@ -101,4 +101,22 @@ inline BuildResult buildLocalFrame(const LocalFrame &p, uint8_t *output,
     *written = required;
     return BuildResult::Ready;
 }
+
+// The channel a sync frame actually goes out on, written into its sync TLV (4) as tx and master channel, as a
+// Broadcom card's frames on channel 6 say 6/6 (frame parity report, fix 2). Only a frame from buildLocalFrame.
+inline bool setSyncFrameChannel(uint8_t *frame, size_t length, uint8_t channel) {
+    if (!frame || !channel || length < 47 || frame[0] != 0xd0 || frame[24] != 0x7f || frame[40] != 4 ||
+        size_t(frame[41] | (frame[42] << 8)) < 4)
+        return false;
+    frame[43] = channel;
+    frame[46] = channel;
+    return true;
+}
+// The phy TX time, stamped when the frame is handed to the card rather than when it was built. A Broadcom card
+// stamps it as the frame leaves, 46 to 5112 us after the target time (frame parity report, fix 3).
+inline bool setSyncFramePhyTime(uint8_t *frame, size_t length, uint32_t phyTime) {
+    if (!frame || length < 40 || frame[0] != 0xd0 || frame[24] != 0x7f) return false;
+    write32(frame+32, phyTime);
+    return true;
+}
 } // namespace ItlAWDL

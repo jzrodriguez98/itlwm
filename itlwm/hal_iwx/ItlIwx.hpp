@@ -155,11 +155,25 @@ public:
     IOReturn enable(IONetworkInterface *netif) override;
     IOReturn disable(IONetworkInterface *netif) override;
     virtual struct ieee80211com *get80211Controller() override;
+    void leaveNetwork() override;
+#ifndef AIRPORT_WCL
+    IOReturn startNativeScan(const ItlNativeScan::Request &) override;
+    IOReturn pollNativeScan(bool cancel) override;
+    int submitNativeScan();
+    int iwx_umac_scan_owned(struct iwx_softc *, int bgscan, bool owned);
+    ItlNativeScan::State nativeScan;
+    bool nativeNormalScanInFlight;
+    bool nativeScanSubmitting;
+    bool nativeDeferredState;
+    enum ieee80211_state nativeNextState;
+    int nativeNextArg;
+#endif
 #ifdef AIRPORT_WCL
     IOReturn setScanHomeAwayTime(uint32_t milliseconds) override {
         com.sc_ic.ic_wcl_scan_away_time_ms = milliseconds;
         return kIOReturnSuccess;
     }
+    IOReturn applyMacAddress() override;
 #endif
 
     static bool intrFilter(OSObject *object, IOFilterInterruptEventSource *src);
@@ -525,11 +539,13 @@ public:
     bool    awdlBaTxQueueFull(struct iwx_softc *);
     void    awdlCountryScan(struct iwx_softc *);
     static void    mccProbeTimeout(void *);
+    static void    rfkillPollTimeout(void *);
     int    iwx_send_temp_report_ths_cmd(struct iwx_softc *);
     int    iwx_init_hw(struct iwx_softc *);
     int    iwx_init(struct _ifnet *);
     static void    iwx_start(struct _ifnet *);
     void    iwx_stop(struct _ifnet *);
+    void    iwx_leave_bss(struct iwx_softc *);
     static void    iwx_watchdog(struct _ifnet *);
     static int    iwx_ioctl(struct _ifnet *, u_long, caddr_t);
     const char *iwx_desc_lookup(uint32_t);

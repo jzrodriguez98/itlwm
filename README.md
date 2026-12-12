@@ -74,9 +74,9 @@ https://github.com/jzrodriguez98/MSI-Z590-A-Pro-macOS-26/blob/main/OC/config.pli
 
 **Airdrop Support Boot flags**
 
-This integration update follows ForbiddenItlwm 0.7.0-beta.3 (upstream commit `5271d05`). The beta.1 AirDrop scheduler and multi-device Block Ack defaults remain; beta.2 added opt-in Instant Hotspot and lid-wake behavior. Beta.3 restores standard Intel LAR for the card: it learns its regulatory country from nearby networks, while optional `itlwm_cc=<CC>` now sets only the country macOS uses. The beta.3 code also fixes firmware-restart queue recovery, hardware airplane-switch recovery, a post-sleep join case, and scan-result aging; Tahoe 26.7.3 build 25G416 is added to the verified-build list. `-btleadv` remains the only required argument for AirDrop and enables this fork’s `IntelBTPatcher.kext`; optional flags remain optional. Tahoe and Sequoia use the same AirDrop argument names. Upstream reports its beta hardware test on Tahoe; Sequoia builds and Instant Hotspot are checked offline or remain untested as described in the upstream release notes.
+This integration follows ForbiddenItlwm 0.7.0-beta.4 (upstream commit `d11dfc9`), retaining the beta.1–beta.3 AirDrop, Instant Hotspot, lid-wake and standard Intel LAR changes. Beta.4 adds optional `-itlwmrfkillpower` reporting for hardware airplane/RF-kill switches, improves `-btleadvirklist` so BLE mice and keyboards using their public address can reconnect, and adds Tahoe 26.7.4 build 25G424 to the verified-build list. Its AirDrop changes also add short guard interval support on 80 MHz and clean up failed AWDL queue setup. `-btleadv` remains the only required boot argument for AirDrop and enables this fork’s `IntelBTPatcher.kext`. `-btleadvirklist`, `-btleadvlocalkeys`, `-itlwmrfkillpower`, and the other listed flags are optional. The upstream beta.4 was tested on Tahoe 26.7.1 with AX211; Sequoia binaries and relevant Bluetooth patterns were checked offline, so treat Sequoia hardware results as unverified. See the [beta.4 release notes](https://github.com/retropineaple/ForbiddenItlwm/releases/tag/v0.7.0-beta.4).
 
-**The tested boot-args set (Note that experimental flags were introduced with ForbiddenItlwm 0.7.0-alpha.4 related merged commits - more details below)**
+**Upstream tested boot-args set for ForbiddenItlwm 0.7.0-beta.4 (Tahoe test system; see the release notes above for Sequoia status)**
 
 Add all of these to `boot-args`, on one line, separated by spaces:
 
@@ -85,7 +85,7 @@ Add all of these to `boot-args`, on one line, separated by spaces:
 ```
 **Important:** -btleadv boot arg is mandatory; if not added the IntelBTPatcher kext will not work.
 
-Optional behaviors: `-btleadvlocalkeys -btleadvirklist` enables the Instant Hotspot Bluetooth path (requires `-btleadv`; tested upstream on Tahoe, untested on Sequoia/Sonoma); `itlwm_cc=<CC>` sets only the country macOS uses and must name the country where you are physically located; `-itlwmlidwake` opts into earlier Wi-Fi recovery after opening the lid. These flags are not required for ordinary AirDrop.
+Optional behaviors: use `-btleadvlocalkeys -btleadvirklist` together for the Instant Hotspot Bluetooth path (requires `-btleadv`; upstream tested on Tahoe; Sequoia/Sonoma hardware results are unverified). `-btleadvirklist` also enables the beta.4 IRK handling used by some BLE mice/keyboards that reconnect with a public address. `-itlwmrfkillpower` makes macOS report Wi-Fi as off while a hardware airplane/RF-kill switch is on (Tahoe and Sequoia builds; off by default). `itlwm_cc=<CC>` sets only the country macOS uses and must name the country where you are physically located. `-itlwmlidwake` opts into earlier Wi-Fi recovery after opening the lid. These flags are not required for ordinary AirDrop. For beta.4 bug reports, add `itlawdlsched=3 -itllog` (diagnostics only).
 
 What each boot flag does:
 
@@ -94,6 +94,7 @@ What each boot flag does:
 | Flag | Effect | Try it if |
 | --- | --- | --- |
 | `-btleadvnodupfilter` | The Mac notices the iPhone's Bluetooth changes at once | Everyone. Remove it before a macOS update, like -btleadv |
+| `-itlwmrfkillpower` | Reports Wi-Fi as off in macOS while the hardware airplane/RF-kill switch is on (Tahoe and Sequoia); off by default | Your laptop has such a switch |
 | `-itlawdlamsdurx` | Accepts packed frames (A-MSDU) from Apple devices sending to the Mac | You'd like to compare iPhone → Mac speed with and without it |
 | `-itlawdlamsdutx` | **New**: the Mac packs two packets into one frame when it sends to a device that agreed to it | You'd like to compare Mac → iPhone speed with and without it |
 | `-itlwmwpa3` | **New**: Joins WPA3 networks (SAE with H2E) | Your network uses WPA3 |
@@ -101,7 +102,7 @@ What each boot flag does:
 **Note**
 If you are using IntelBTUnified.kext from  [laguillo](https://github.com/laguillo/IntelBTUnified) to replace IntelBluetoothFirmware.kext and BlueToolFixup.kext and will be loading the IntelBTPatcher.kext that you obtain from this fork, you need to add -ibtupatchoff to your boot args. This boot flag	disables only the IntelBTPatcher part (the HCI hook that sends the random BLE address) of IntelBTUnified. 
 
-**Original boot flags working with ForbiddenItlwm 0.6.0-beta.4 related merged commits**
+**Existing AirDrop flags retained in the ForbiddenItlwm 0.7.0-beta.4 integration**
 
 | Flag | Effect |
 | --- | --- |

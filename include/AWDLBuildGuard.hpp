@@ -67,6 +67,7 @@ constexpr VerifiedBuild kVerifiedBuilds[] = {
     {"25G342", "xnu-12377.161.15.701.48~2/RELEASE_X86_64"},   // macOS 26.7.3
     {"25G416", "xnu-12377.161.15.702.13~1/RELEASE_X86_64"},   // macOS 26.7.3 (check-my-mac report)
     {"25G422", "xnu-12377.161.15.702.20~1/RELEASE_X86_64"},   // macOS 26.7.4 beta (check-my-mac report)
+    {"25G424", "xnu-12377.161.15.702.20~2/RELEASE_X86_64"},   // macOS 26.7.4 (check-my-mac report)
 };
 #endif
 

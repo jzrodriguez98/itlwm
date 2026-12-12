@@ -1144,7 +1144,7 @@ void AirportItlwmSkywalkInterface::handleWCLEvent(int code, void *data)
     // Firmware initialization runs on systq, outside the native PostOffice gate.
     // Serialize only lifecycle notifications; never run synchronous WCL ioctls here.
     if ((code == IEEE80211_EVT_DRIVER_RESET_BEGIN || code == IEEE80211_EVT_DRIVER_READY ||
-         code == IEEE80211_EVT_DRIVER_STOPPED) && !instance->getWorkQueue()->inGate()) {
+         code == IEEE80211_EVT_DRIVER_STOPPED || code == IEEE80211_EVT_RFKILL_CHANGED) && !instance->getWorkQueue()->inGate()) {
         _fCommandGate->runAction(wclCommand, this, reinterpret_cast<void *>(12),
                                 reinterpret_cast<void *>(uintptr_t(code)));
         return;
@@ -1154,6 +1154,15 @@ void AirportItlwmSkywalkInterface::handleWCLEvent(int code, void *data)
         case IEEE80211_EVT_COUNTRY_CODE_UPDATE:
             deferWCLCountryUpdate();
             break;
+        case IEEE80211_EVT_RFKILL_CHANGED: {
+            struct apple80211_power_data pd = {};
+            pd.version = APPLE80211_VERSION;
+            pd.num_radios = 4;
+            for (int i = 0; i < 4; i++)
+                pd.power_state[i] = ic->ic_hw_rfkill ? APPLE80211_POWER_OFF : APPLE80211_POWER_ON;
+            wclPost(APPLE80211_M_POWER_CHANGED, &pd, sizeof(pd), true);
+            break;
+        }
         case IEEE80211_EVT_DRIVER_RESET_BEGIN: {
             portAuthorized = false;
             updateWCLLinkQuality(true);

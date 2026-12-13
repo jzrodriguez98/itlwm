@@ -447,6 +447,7 @@ struct ieee80211com {
 	int			(*ic_bgscan_start)(struct ieee80211com *);
     /* The channel width has changed (20<->2040) */
     void            (*ic_update_chw)(struct ieee80211com *);
+    bool            ic_hw_rfkill; // Hardware RF-kill state reported to macOS as radio power off.
 #ifdef AIRPORT_WCL
     bool ic_wcl_mac_reconfig;
     bool ic_wcl_enterprise;
@@ -716,6 +717,7 @@ struct ieee80211_ess {
 #define IEEE80211_EVT_STA_DEAUTH                2
 #define IEEE80211_EVT_COUNTRY_CODE_UPDATE       3
 #define IEEE80211_EVT_SCAN_DONE                 4
+#define IEEE80211_EVT_RFKILL_CHANGED            9
 #ifdef AIRPORT_WCL
 #define IEEE80211_EVT_BEACON 5
 #define IEEE80211_EVT_DRIVER_READY 6

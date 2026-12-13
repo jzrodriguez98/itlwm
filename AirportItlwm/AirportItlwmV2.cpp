@@ -3957,10 +3957,11 @@ getPOWER(OSObject *object,
         return kIOReturnError;
     pd->version = APPLE80211_VERSION;
     pd->num_radios = 4;
-    pd->power_state[0] = power_state;
-    pd->power_state[1] = power_state;
-    pd->power_state[2] = power_state;
-    pd->power_state[3] = power_state;
+    const uint32_t state = fHalService->get80211Controller()->ic_hw_rfkill ? APPLE80211_POWER_OFF : power_state;
+    pd->power_state[0] = state;
+    pd->power_state[1] = state;
+    pd->power_state[2] = state;
+    pd->power_state[3] = state;
     return kIOReturnSuccess;
 }
 

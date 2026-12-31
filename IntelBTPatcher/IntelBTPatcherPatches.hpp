@@ -99,6 +99,15 @@ static const uint8_t extendedConnectionReplace2672[] = {
     0xbf,0x01,0x00,0x00,0x00,0x90,0x90, 0xe8,0x1f,0x3a,0xd1,0xff,
     0x48,0x8d,0x05,0xf9,0x19,0x64,0x00, 0x4c,0x8b,0x20 };
 static_assert(sizeof(extendedConnectionFind2672) == sizeof(extendedConnectionReplace2672), "patch size");
+// macOS 26.7.4 (25G429), from the installed system binary (SHA-256 82455f9f...). Its advertising, scanning, duplicate
+// filter and advertising-set sites are byte-identical to 26.7.3's and are covered by those patterns. The two below are
+// the same code as 26.7.3 with other call displacements (file offsets 0x51168e and 0x5112bc), each once in the binary.
+static const uint8_t randomAddressFind2674[] = { 0x83,0xb8,0x34,0x03,0x00,0x00,0x03,0x77,0x2a,0x31,0xff,0xe8,0xe2,0x6a,0xce,0xff };
+static const uint8_t randomAddressReplace2674[] = { 0x83,0xb8,0x34,0x03,0x00,0x00,0x03,0x77,0x2a,0x90,0x90,0x90,0x90,0x90,0x90,0x90 };
+static const uint8_t extendedConnectionFind2674[] = { 0x0f,0xb6,0xbd,0x5e,0xff,0xff,0xff,0xe8,0x6f,0x9d,0xcf,0xff };
+static const uint8_t extendedConnectionReplace2674[] = { 0xbf,0x01,0x00,0x00,0x00,0x90,0x90,0xe8,0x6f,0x9d,0xcf,0xff };
+static_assert(sizeof(randomAddressFind2674) == sizeof(randomAddressReplace2674), "patch size");
+static_assert(sizeof(extendedConnectionFind2674) == sizeof(extendedConnectionReplace2674), "patch size");
 // How many advertising sets bluetoothd uses (maxAdvHandles, copied into gNumOfAdvHandles) comes from a controller
 // query that returns 0 for chipset 0 (26.7.1: 0x100357a9c, "test r14d,r14d; je" on the chipset at +0x334). A fresh
 // bluetoothd sets up its stack while the chipset still reads 1, so it gets 4 sets. It marks the Intel controller as
@@ -149,6 +158,17 @@ static const uint8_t irkRemoveFind2673[] = { 0x48, 0x8b, 0x05, 0x34, 0x2a, 0x94,
 static const uint8_t irkRemoveReplace2673[] = { 0x48, 0x8d, 0x05, 0xaf, 0x2a, 0xfc, 0xff, 0x48, 0x85, 0xc0, 0x74, 0x17 };
 static const uint8_t irkClearFind2673[] = { 0x48, 0x8b, 0x05, 0xbb, 0x29, 0x94, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x0c };
 static const uint8_t irkClearReplace2673[] = { 0x48, 0x8d, 0x05, 0xe5, 0x2b, 0xfc, 0xff, 0x48, 0x85, 0xc0, 0x74, 0x0c };
+// macOS 26.7.4 (25G429) and 26.7.5 (25G450), whose bluetoothd is the same file (from Apple's installers). File offsets:
+// 0x1e61dc, 0x1e625e, 0x1e62df. Verified by btleadv_irk_patterns.py.
+static const uint8_t irkAddFind2674[] = { 0x48,0x8b,0x05,0x9d,0x37,0x94,0x00,0x48,0x85,0xc0,0x74,0x13 };
+static const uint8_t irkAddReplace2674[] = { 0x48,0x8d,0x05,0x57,0x28,0xfc,0xff,0x48,0x85,0xc0,0x74,0x13 };
+static_assert(sizeof(irkAddFind2674) == sizeof(irkAddReplace2674), "patch size");
+static const uint8_t irkRemoveFind2674[] = { 0x48,0x8b,0x05,0x23,0x37,0x94,0x00,0x48,0x85,0xc0,0x74,0x17 };
+static const uint8_t irkRemoveReplace2674[] = { 0x48,0x8d,0x05,0x2e,0x2a,0xfc,0xff,0x48,0x85,0xc0,0x74,0x17 };
+static_assert(sizeof(irkRemoveFind2674) == sizeof(irkRemoveReplace2674), "patch size");
+static const uint8_t irkClearFind2674[] = { 0x48,0x8b,0x05,0xaa,0x36,0x94,0x00,0x48,0x85,0xc0,0x74,0x0c };
+static const uint8_t irkClearReplace2674[] = { 0x48,0x8d,0x05,0x64,0x2b,0xfc,0xff,0x48,0x85,0xc0,0x74,0x0c };
+static_assert(sizeof(irkClearFind2674) == sizeof(irkClearReplace2674), "patch size");
 static_assert(sizeof(irkAddFind2671) == 12 && sizeof(irkAddReplace2671) == 12, "patch size");
 // bluetoothd's VSC support table (0x1003773e0 on 26.7.1 25G241) zeroes all flags and leaves every VSC off for
 // THIRD_PARTY_DONGLE (chip id 0), so the controller wrapper (0x100378c92 -> 0x100377248) rejects VSCs 0xf1/0xf2/0xf3
@@ -229,6 +249,22 @@ static_assert(sizeof(irkRemoveFind1573) == sizeof(irkRemoveReplace1573), "patch 
 static const uint8_t irkClearFind1573[] = { 0x48,0x8b,0x05,0x87,0x9f,0x89,0x00,0x48,0x85,0xc0,0x74,0x0c };
 static const uint8_t irkClearReplace1573[] = { 0x48,0x8d,0x05,0xeb,0x6c,0xfc,0xff,0x48,0x85,0xc0,0x74,0x0c };
 static_assert(sizeof(irkClearFind1573) == sizeof(irkClearReplace1573), "patch size");
+// 15.8.4: Verified by btleadv_irk_patterns.py.
+// Checked file offsets: 15.8.4_24H326 @ 0x1b5ac7, @ 0x1b5b49, @ 0x1b5bca.
+static const uint8_t irkAddFind1584[] = { 0x48,0x8b,0x05,0xda,0xab,0x89,0x00,0x48,0x85,0xc0,0x74,0x13 };
+static const uint8_t irkAddReplace1584[] = { 0x48,0x8d,0x05,0x9e,0x68,0xfc,0xff,0x48,0x85,0xc0,0x74,0x13 };
+static_assert(sizeof(irkAddFind1584) == sizeof(irkAddReplace1584), "patch size");
+static const uint8_t irkRemoveFind1584[] = { 0x48,0x8b,0x05,0x60,0xab,0x89,0x00,0x48,0x85,0xc0,0x74,0x17 };
+static const uint8_t irkRemoveReplace1584[] = { 0x48,0x8d,0x05,0x75,0x6a,0xfc,0xff,0x48,0x85,0xc0,0x74,0x17 };
+static_assert(sizeof(irkRemoveFind1584) == sizeof(irkRemoveReplace1584), "patch size");
+static const uint8_t irkClearFind1584[] = { 0x48,0x8b,0x05,0xe7,0xaa,0x89,0x00,0x48,0x85,0xc0,0x74,0x0c };
+static const uint8_t irkClearReplace1584[] = { 0x48,0x8d,0x05,0xab,0x6b,0xfc,0xff,0x48,0x85,0xc0,0x74,0x0c };
+static_assert(sizeof(irkClearFind1584) == sizeof(irkClearReplace1584), "patch size");
+// 15.8.4_24H326 @ 0x31c61f. One page; only chip 0 gains add/remove/clear IRK flags.
+// Reuses the chip-name diagnostic block; the support-table dump and native chip tables stay intact.
+static const uint8_t irkVscPort7Find[] = { 0x4c,0x8d,0x3d,0x42,0xe4,0x74,0x00,0x49,0x8b,0x1f,0x48,0x89,0xdf,0x31,0xf6,0xe8,0x3b,0x90,0x4c,0x00,0x84,0xc0,0x74,0x35,0x44,0x89,0xf6,0xe8,0x95,0xea,0xff,0xff,0x4c,0x8d,0x45,0xc0,0x41,0xc7,0x00,0x02,0x01,0x22,0x08,0x49,0x89,0x40,0x04,0x48,0x8d,0x3d,0xab,0x39,0xce,0xff,0x48,0x8d,0x0d,0x64,0x64,0x5f,0x00,0x48,0x89,0xde,0x31,0xd2,0x41,0xb9,0x0c,0x00,0x00,0x00,0xe8,0xfa,0x88,0x4c,0x00 };
+static const uint8_t irkVscPort7Replace[] = { 0x45,0x85,0xf6,0x75,0x12,0x66,0x41,0xc7,0x87,0x7c,0x01,0x00,0x00,0x01,0x01,0x41,0xc6,0x87,0x7e,0x01,0x00,0x00,0x01,0x4c,0x8d,0x3d,0x2b,0xe4,0x74,0x00,0x49,0x8b,0x1f,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90 };
+static_assert(sizeof(irkVscPort7Find) == sizeof(irkVscPort7Replace), "patch size");
 // macOS 15.8.3 (24H241); 15.8 (24H23) and 15.8.2 (24H232) match too. The capability queries are "callq *0x7c0(%rcx)" (advertising sets) and
 // "callq *0x848(%rcx)" (extended scanning); the chipset field is at 0x2f8. Each site was matched to
 // Tahoe's by the log strings its function uses ("BT chip support for extended advertisingsets",
@@ -293,6 +329,14 @@ static_assert(sizeof(randomAddressFind1573) == sizeof(randomAddressReplace1573),
 static const uint8_t extendedConnectionFind1573[] = { 0x0f,0xb6,0xbd,0x5e,0xff,0xff,0xff,0xe8,0x24,0xd1,0xd3,0xff };
 static const uint8_t extendedConnectionReplace1573[] = { 0xbf,0x01,0x00,0x00,0x00,0x90,0x90,0xe8,0x24,0xd1,0xd3,0xff };
 static_assert(sizeof(extendedConnectionFind1573) == sizeof(extendedConnectionReplace1573), "patch size");
+// macOS 15.8.4 (24H326), from Apple's installer and a user's check-my-mac.pl report (#172), which agree. The other four
+// sites match 15.8.3's patterns. Checked file offsets: 15.8.4_24H326 @ 0x49d7fe, @ 0x49d44e.
+static const uint8_t randomAddressFind1584[] = { 0x83,0xb8,0xf8,0x02,0x00,0x00,0x03,0x77,0x23,0x31,0xff,0xe8,0x5d,0xaa,0xd2,0xff };
+static const uint8_t randomAddressReplace1584[] = { 0x83,0xb8,0xf8,0x02,0x00,0x00,0x03,0x77,0x23,0x90,0x90,0x90,0x90,0x90,0x90,0x90 };
+static_assert(sizeof(randomAddressFind1584) == sizeof(randomAddressReplace1584), "patch size");
+static const uint8_t extendedConnectionFind1584[] = { 0x0f,0xb6,0xbd,0x5e,0xff,0xff,0xff,0xe8,0x04,0xce,0xd3,0xff };
+static const uint8_t extendedConnectionReplace1584[] = { 0xbf,0x01,0x00,0x00,0x00,0x90,0x90,0xe8,0x04,0xce,0xd3,0xff };
+static_assert(sizeof(extendedConnectionFind1584) == sizeof(extendedConnectionReplace1584), "patch size");
 // The advertising set count for chipset 0, as on Tahoe (advertisingSetsFind there): 15.8.3 0x1002ff1ae, chipset at
 // +0x2f8. The window runs from the chipset load to the je it removes, with no call in it. Byte-identical in every
 // Sequoia build checked. File offsets: 15.7.3 @ 0x2fee3d, 15.7.8 and 15.7.9 @ 0x2ff07d, 15.8 to 15.8.3 @ 0x2ff1cd.
@@ -530,6 +574,8 @@ static const Patch kPatches[] = {
     BTLEADV_PATCH(extendedConnectionFind2673, extendedConnectionReplace2673, false),
     BTLEADV_PATCH(scanningFind2673, scanningReplace2673, true),
     BTLEADV_PATCH(extendedConnectionFind2672, extendedConnectionReplace2672, false),
+    BTLEADV_PATCH(randomAddressFind2674, randomAddressReplace2674, false),
+    BTLEADV_PATCH(extendedConnectionFind2674, extendedConnectionReplace2674, false),
     Patch{localKeysFind, localKeysReplace, sizeof(localKeysFind), false, false, true},   // every Tahoe build
     BTLEADV_IRK(irkAddFind2671, irkAddReplace2671),
     BTLEADV_IRK(irkRemoveFind2671, irkRemoveReplace2671),
@@ -538,11 +584,15 @@ static const Patch kPatches[] = {
     BTLEADV_IRK(irkAddFind2673, irkAddReplace2673),
     BTLEADV_IRK(irkRemoveFind2673, irkRemoveReplace2673),
     BTLEADV_IRK(irkClearFind2673, irkClearReplace2673),
+    BTLEADV_IRK(irkAddFind2674, irkAddReplace2674),
+    BTLEADV_IRK(irkRemoveFind2674, irkRemoveReplace2674),
+    BTLEADV_IRK(irkClearFind2674, irkClearReplace2674),
 #elif defined(BTLEADV_SEQUOIA)
     BTLEADV_IRK(irkVscPort2Find, irkVscPort2Replace),
     BTLEADV_IRK(irkVscPort3Find, irkVscPort3Replace),
     BTLEADV_IRK(irkVscPort4Find, irkVscPort4Replace),
     BTLEADV_IRK(irkVscPort5Find, irkVscPort5Replace),
+    BTLEADV_IRK(irkVscPort7Find, irkVscPort7Replace),
     Patch{localKeysFind, localKeysReplace, sizeof(localKeysFind), false, false, true},
     BTLEADV_IRK(irkAddFind158, irkAddReplace158),
     BTLEADV_IRK(irkRemoveFind158, irkRemoveReplace158),
@@ -553,12 +603,17 @@ static const Patch kPatches[] = {
     BTLEADV_IRK(irkAddFind1573, irkAddReplace1573),
     BTLEADV_IRK(irkRemoveFind1573, irkRemoveReplace1573),
     BTLEADV_IRK(irkClearFind1573, irkClearReplace1573),
+    BTLEADV_IRK(irkAddFind1584, irkAddReplace1584),
+    BTLEADV_IRK(irkRemoveFind1584, irkRemoveReplace1584),
+    BTLEADV_IRK(irkClearFind1584, irkClearReplace1584),
     BTLEADV_PATCH(advertisingFind157, advertisingReplace157, false),
     BTLEADV_PATCH(randomAddressFind157, randomAddressReplace157, false),
     BTLEADV_PATCH(extendedConnectionFind157, extendedConnectionReplace157, false),
     BTLEADV_PATCH(scanningFind157, scanningReplace157, true),
     BTLEADV_PATCH(randomAddressFind1573, randomAddressReplace1573, false),
     BTLEADV_PATCH(extendedConnectionFind1573, extendedConnectionReplace1573, false),
+    BTLEADV_PATCH(randomAddressFind1584, randomAddressReplace1584, false),
+    BTLEADV_PATCH(extendedConnectionFind1584, extendedConnectionReplace1584, false),
 #elif defined(BTLEADV_VENTURA)
     BTLEADV_IRK(irkVscPort6Find, irkVscPort6Replace),
     Patch{localKeysFind, localKeysReplace, sizeof(localKeysFind), false, false, true},
